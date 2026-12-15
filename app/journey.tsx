@@ -1,0 +1,613 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { ArrowUp, RotateCcw } from "lucide-react";
+import {
+  YEARS,
+  START_YEAR,
+  apply,
+  chosen,
+  cleanChoice,
+  cleanMoment,
+  cleanProfile,
+  contextFor,
+  current,
+  money,
+  start,
+  vitals,
+  type Choice,
+  type Moment,
+  type Run,
+} from "../lib/journey";
+import type { RealmPhase, World } from "../lib/world";
+import Timeline from "./timeline";
+import "./journey.css";
+
+const Realm = dynamic(() => import("./realm"), { ssr: false });
+
+const hints = [
+  "I'm 19 in Manila with ₱100,000 and want to leave college to build a startup",
+  "I'm 24, a nurse in Lagos, offered a job in London",
+  "I'm a deep-sea welder on Europa who just found something under the ice",
+  "I'm 21 and I want to play professional basketball in Tokyo",
+  "I'm 35, burned out in Berlin, and I just inherited a vineyard in Portugal",
+  "I'm 17 and my band just went viral overnight",
+];
+const reasons: Record<number, string> = {
+  400: "That couldn't be read. Try rephrasing.",
+  403: "Gemini isn't available. Check GOOGLE_GENERATIVE_AI_API_KEY and GEMINI_MODEL, and run in development.",
+  429: "Today's Gemini request limit was reached. It resets at midnight UTC.",
+  502: "The story came back incomplete. Try again.",
+  504: "The story took too long. Try again.",
+};
+
+type Opening = { profile: Run["profile"]; moment: Moment };
+type TurnResult = { via: Choice | null; next: Moment | null };
+async function post<T>(
+  payload: object,
+  signal: AbortSignal,
+  retry = true,
+): Promise<T> {
+  const res = await fetch("/api/journey", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]),
+  });
+  if (res.status === 502 && retry) return post<T>(payload, signal, false);
+  if (!res.ok)
+    throw Error(
+      reasons[res.status] ?? "The story couldn't continue. Try again.",
+    );
+  return res.json();
+}
+const message = (e: unknown) =>
+  e instanceof Error && e.name === "Error"
+    ? e.message
+    : "The story couldn't continue. Try again.";
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+type View =
+  | { kind: "landing" }
+  | { kind: "forming"; note: string }
+  | { kind: "idle" }
+  | { kind: "flash"; choice: Choice; index: number; total: number }
+  | { kind: "outcome" }
+  | { kind: "ending" };
+
+function Composer({
+  value,
+  set,
+  submit,
+  placeholder,
+  disabled,
+  label,
+  autoFocus,
+}: {
+  value: string;
+  set: (v: string) => void;
+  submit: () => void;
+  placeholder: string;
+  disabled?: boolean;
+  label: string;
+  autoFocus?: boolean;
+}) {
+  function onKey(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      submit();
+    }
+  }
+  return (
+    <form
+      className="composer"
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
+      <textarea
+        aria-label={label}
+        rows={1}
+        maxLength={autoFocus ? 600 : 200}
+        value={value}
+        placeholder={placeholder}
+        autoFocus={autoFocus}
+        disabled={disabled}
+        onChange={(e) => set(e.target.value)}
+        onKeyDown={onKey}
+      />
+      <button aria-label="Submit" disabled={disabled || !value.trim()}>
+        <ArrowUp size={18} />
+      </button>
+    </form>
+  );
+}
+
+function focusHeading(node: HTMLElement | null) {
+  node?.focus({ preventScroll: true });
+}
+
+function Delta({
+  label,
+  n,
+  format,
+}: {
+  label: string;
+  n: number;
+  format?: (n: number) => string;
+}) {
+  const reduced = useReducedMotion();
+  const [value, setValue] = useState(0);
+  useEffect(() => {
+    if (reduced || !n) return;
+    const start = performance.now();
+    const id = setInterval(() => {
+      const t = Math.min(1, (performance.now() - start) / 650);
+      setValue(Math.round(Math.abs(n) * (1 - (1 - t) ** 3)));
+      if (t === 1) clearInterval(id);
+    }, 40);
+    return () => clearInterval(id);
+  }, [n, reduced]);
+  const amount = reduced ? Math.abs(n) : value;
+  if (!n) return null;
+  return (
+    <span className={n > 0 ? "up" : "down"}>
+      {label} {n > 0 ? "+" : "−"}
+      {format ? format(amount) : amount}
+    </span>
+  );
+}
+
+export default function Journey({ ai }: { ai: boolean }) {
+  const reduced = useReducedMotion() ?? false;
+  const [prompt, setPrompt] = useState("");
+  const [hint, setHint] = useState(0);
+  const [run, setRun] = useState<Run>();
+  const [view, setView] = useState<View>({ kind: "landing" });
+  const [error, setError] = useState("");
+  const [preview, setPreview] = useState<World>();
+  const [custom, setCustom] = useState("");
+  const [pendingNext, setPendingNext] = useState(false);
+  const busy = useRef(false);
+  const session = useRef(0);
+  const requests = useRef<AbortController | null>(null);
+  useEffect(() => () => requests.current?.abort(), []);
+  const next = useRef<{
+    promise: Promise<Moment>;
+    retry: () => Promise<Moment>;
+  } | null>(null);
+
+  useEffect(() => {
+    void import("./realm");
+  }, []);
+  useEffect(() => {
+    if (reduced || view.kind !== "landing" || prompt) return;
+    const id = setInterval(() => setHint((h) => (h + 1) % hints.length), 4200);
+    return () => clearInterval(id);
+  }, [reduced, view.kind, Boolean(prompt)]);
+
+  /** Runs one step at a time. `live()` turns false once the player restarts, so stale steps stop. */
+  async function guard(fn: (live: () => boolean) => Promise<void>) {
+    if (busy.current) return;
+    const id = session.current;
+    busy.current = true;
+    setError("");
+    try {
+      await fn(() => id === session.current);
+    } finally {
+      if (id === session.current) busy.current = false;
+    }
+  }
+
+  function begin() {
+    const text = prompt.trim();
+    if (!text || !ai) return;
+    void guard(async (live) => {
+      setView({ kind: "forming", note: "Imagining your world…" });
+      try {
+        requests.current = new AbortController();
+        const data = await post<Opening>(
+          { kind: "open", prompt: text },
+          requests.current.signal,
+        );
+        if (!live()) return;
+        setRun(
+          start(text, cleanProfile(data.profile), cleanMoment(data.moment)),
+        );
+        setView({ kind: "idle" });
+      } catch (e) {
+        if (!live()) return;
+        setError(message(e));
+        setView({ kind: "landing" });
+      }
+    });
+  }
+
+  function play(action: number | string) {
+    if (!run) return;
+    void guard(async (live) => {
+      const base = run;
+      const year = base.turns.length;
+      const last = year >= YEARS;
+      const turn = base.turns[year - 1];
+      const isCustom = typeof action === "string";
+      const payload = {
+        kind: "turn",
+        context: contextFor(base, action),
+        action,
+      };
+      const signal = requests.current!.signal;
+      const call = isCustom || !last ? post<TurnResult>(payload, signal) : null;
+      call?.catch(() => {});
+      setCustom("");
+      const alts = isCustom
+        ? turn.moment.choices
+        : turn.moment.choices.filter((_, i) => i !== action);
+      for (const [index, choice] of alts.entries()) {
+        setView({ kind: "flash", choice, index, total: alts.length });
+        await wait(reduced ? 1100 : 1900);
+        if (!live()) return;
+      }
+      try {
+        let via: Choice | undefined;
+        if (isCustom) {
+          setView({ kind: "forming", note: `Year ${year} unfolds…` });
+          via = cleanChoice((await call!).via!);
+          if (!live()) return;
+        }
+        const turns = base.turns.map((t, i) =>
+          i === year - 1
+            ? isCustom
+              ? { ...t, custom: via }
+              : { ...t, pick: action as number }
+            : t,
+        );
+        const updated = { ...base, turns };
+        setRun(updated);
+        setView({ kind: "outcome" });
+        if (last) {
+          next.current = null;
+          return;
+        }
+        const toMoment = (p: Promise<TurnResult>) =>
+          p.then((r) => cleanMoment(r.next!, turns));
+        next.current = {
+          promise: toMoment(call!),
+          retry: () => toMoment(post<TurnResult>(payload, signal)),
+        };
+        next.current.promise.catch(() => {});
+        setPendingNext(true);
+        next.current.promise
+          .finally(() => live() && setPendingNext(false))
+          .catch(() => {});
+      } catch (e) {
+        if (!live()) return;
+        if (isCustom) setCustom(action);
+        setError(message(e));
+        setView({ kind: "idle" });
+      }
+    });
+  }
+
+  function proceed() {
+    if (!run || view.kind !== "outcome") return;
+    if (!next.current) {
+      setView({ kind: "ending" });
+      return;
+    }
+    const pending = next.current;
+    void guard(async (live) => {
+      setView({
+        kind: "forming",
+        note: `${START_YEAR + run.turns.length} is taking shape…`,
+      });
+      try {
+        const moment = await (error ? pending.retry() : pending.promise);
+        if (!live()) return;
+        next.current = null;
+        setRun(
+          (r) =>
+            r && { ...r, turns: [...r.turns, { moment, stats: current(r) }] },
+        );
+        setView({ kind: "idle" });
+      } catch (e) {
+        if (!live()) return;
+
+        setError(message(e));
+        setView({ kind: "outcome" });
+      }
+    });
+  }
+
+  useEffect(() => {
+    if (view.kind !== "idle") return;
+    function onKey(e: globalThis.KeyboardEvent) {
+      if (
+        e.repeat ||
+        e.isComposing ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        (e.target as HTMLElement).closest("textarea, input")
+      )
+        return;
+      const i = ["a", "b", "c"].indexOf(e.key.toLowerCase());
+      if (i >= 0) play(i);
+    }
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  });
+
+  function restart() {
+    session.current++;
+    requests.current?.abort();
+    busy.current = false;
+    next.current = null;
+    setPendingNext(false);
+    setPreview(undefined);
+    setRun(undefined);
+    setPrompt("");
+    setError("");
+    setCustom("");
+    setView({ kind: "landing" });
+  }
+
+  const turn = run?.turns.at(-1);
+  const year = run?.turns.length ?? 1;
+  const pick = turn && chosen(turn);
+  let world: World | null = null,
+    phase: RealmPhase = "forming";
+  if (run && turn) {
+    if (view.kind === "idle") {
+      world = turn.moment.world;
+      phase = "idle";
+    } else if (view.kind === "flash") {
+      world = view.choice.world;
+      phase = "flash";
+    } else if (view.kind === "outcome" || view.kind === "ending") {
+      world = pick?.world ?? turn.moment.world;
+      phase = view.kind;
+    } else {
+      world = pick?.world ?? turn.moment.world;
+    }
+  }
+  const beat =
+    view.kind === "flash"
+      ? `${year}-flash-${view.index}`
+      : `${year}-${view.kind}`;
+  const fade = {
+    initial: { opacity: 0, y: reduced ? 0 : 12 },
+    animate: { opacity: 1, y: 0 },
+    exit: { opacity: 0, y: reduced ? 0 : -8 },
+    transition: {
+      duration: reduced ? 0.12 : 0.38,
+      ease: [0.22, 1, 0.36, 1] as const,
+    },
+  };
+
+  return (
+    <div className={`journey ${view.kind}`}>
+      {view.kind !== "landing" && (
+        <motion.div
+          className="realm"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: reduced ? 0.2 : 1.6 }}
+        >
+          <Realm
+            world={preview ?? world}
+            phase={phase}
+            vitals={
+              run ? vitals(run) : { health: 70, joy: 60, skill: 30, wealth: 50 }
+            }
+            year={year}
+            beat={beat}
+          />
+        </motion.div>
+      )}
+      {view.kind !== "landing" && view.kind !== "ending" && (
+        <button className="restart" onClick={restart} aria-label="Start over">
+          <RotateCcw size={15} />
+        </button>
+      )}
+
+      <AnimatePresence initial={false} mode="sync">
+        {view.kind === "landing" && (
+          <motion.div
+            key="landing"
+            className="landing-view"
+            {...fade}
+            exit={{
+              opacity: 0,
+              scale: reduced ? 1 : 0.98,
+              filter: reduced ? "none" : "blur(6px)",
+            }}
+          >
+            <p className="ask">What life do you want to see?</p>
+            <Composer
+              value={prompt}
+              set={setPrompt}
+              submit={begin}
+              placeholder={hints[hint]}
+              label="Describe a life"
+              disabled={!ai}
+              autoFocus
+            />
+            {!ai && (
+              <p className="note">
+                Branch needs Gemini. Set GOOGLE_GENERATIVE_AI_API_KEY and
+                GEMINI_MODEL, then run the development server.
+              </p>
+            )}
+            {error && (
+              <p className="note error" role="alert">
+                {error}
+              </p>
+            )}
+          </motion.div>
+        )}
+
+        {view.kind === "forming" && (
+          <motion.p
+            key={"forming" + view.note}
+            className="forming-note"
+            role="status"
+            {...fade}
+          >
+            {view.note}
+          </motion.p>
+        )}
+
+        {run && turn && view.kind === "idle" && (
+          <motion.div key={`idle-${year}`} className="beat" {...fade}>
+            <div className="when">
+              <span>
+                Year {year} of {YEARS}
+              </span>
+              <span>{START_YEAR + year - 1}</span>
+              <span>{turn.moment.world.setting}</span>
+            </div>
+            <div className="years" aria-hidden>
+              {Array.from({ length: YEARS }, (_, i) => (
+                <i key={i} className={i < year ? "passed" : ""} />
+              ))}
+            </div>
+            <h2 tabIndex={-1} ref={focusHeading}>
+              {turn.moment.title}
+            </h2>
+            <p className="story" aria-live="polite">
+              {turn.moment.story}
+            </p>
+            <div className="choices">
+              {turn.moment.choices.map((c, i) => (
+                <button
+                  key={i}
+                  aria-keyshortcuts={String.fromCharCode(65 + i)}
+                  onClick={() => play(i)}
+                >
+                  <kbd>{String.fromCharCode(65 + i)}</kbd>
+                  {c.label}
+                </button>
+              ))}
+            </div>
+            <Composer
+              value={custom}
+              set={setCustom}
+              submit={() => custom.trim() && play(custom.trim())}
+              placeholder="Or do something else…"
+              label="Your own action"
+            />
+            {error && (
+              <p className="note error" role="alert">
+                {error}
+              </p>
+            )}
+          </motion.div>
+        )}
+
+        {view.kind === "flash" && (
+          <motion.div
+            key={beat}
+            className="flash-card"
+            role="status"
+            {...fade}
+            transition={{ duration: reduced ? 0.08 : 0.2 }}
+          >
+            <span className="tag">
+              The path not taken · {view.index + 1}/{view.total}
+            </span>
+            <b>{view.choice.label}</b>
+            <p>{view.choice.outcome}</p>
+          </motion.div>
+        )}
+
+        {run && turn && pick && view.kind === "outcome" && (
+          <motion.div
+            key={`outcome-${year}`}
+            className="beat outcome"
+            {...fade}
+          >
+            <div className="when">
+              <span>You chose</span>
+              <span>{START_YEAR + year - 1}</span>
+              <span>{pick.world.setting}</span>
+            </div>
+            <h2 tabIndex={-1} ref={focusHeading}>
+              {pick.label}
+            </h2>
+            <p className="story" aria-live="polite">
+              {pick.outcome}
+            </p>
+            <div className="deltas">
+              <Delta
+                label="Money"
+                n={pick.cash}
+                format={(n) => money(run, n)}
+              />
+              <Delta
+                label="Health"
+                n={current(run).health - turn.stats.health}
+              />
+              <Delta label="Joy" n={current(run).joy - turn.stats.joy} />
+              <Delta
+                label={run.profile.focus}
+                n={current(run).skill - turn.stats.skill}
+              />
+            </div>
+            <button className="continue" onClick={proceed}>
+              {error
+                ? "Retry next year"
+                : year >= YEARS
+                  ? "See your timeline"
+                  : pendingNext
+                    ? `${START_YEAR + year} is forming…`
+                    : `Continue to ${START_YEAR + year}`}
+            </button>
+            {error && (
+              <p className="note error" role="alert">
+                {error}
+              </p>
+            )}
+          </motion.div>
+        )}
+
+        {run && view.kind === "ending" && (
+          <motion.div
+            key="ending"
+            className="ending-view"
+            tabIndex={-1}
+            ref={focusHeading}
+            aria-label="Your timeline"
+            role="region"
+            {...fade}
+            transition={{
+              duration: reduced ? 0.2 : 1.2,
+              delay: reduced ? 0 : 0.8,
+            }}
+          >
+            <Timeline
+              onPreview={setPreview}
+              run={run}
+              final={apply(
+                run.turns[YEARS - 1].stats,
+                chosen(run.turns[YEARS - 1])!,
+              )}
+            />
+            <button className="continue" onClick={restart}>
+              Begin another life
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
