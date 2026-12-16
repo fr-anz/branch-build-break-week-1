@@ -11,7 +11,7 @@
 - **Partner stack:** convex, workos, firecrawl, mastra, supermemory, sentry
 - **Convex features:** schema, tables, indexes, queries, mutations
 - **Auth:** WorkOS (optional)
-- **AI models:** gemini-3.1-flash-lite by default, configurable Google or OpenRouter model via STORY_MODEL, optional subq-snap-1.3
+- **AI models:** gemini-3.5-flash-lite with gemini-3.1-flash-lite fallback, configurable Google or OpenRouter model via STORY_MODEL, optional subq-snap-1.3
 - **Started:** 2026-12-15T15:53:31Z
 - **Last updated:** 2026-12-16T15:53:06Z
 

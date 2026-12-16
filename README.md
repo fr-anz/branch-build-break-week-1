@@ -76,7 +76,7 @@ Open [127.0.0.1:3187](http://127.0.0.1:3187) and keep using that hostname so you
 
 ## Configuration
 
-The default model is `gemini-3.1-flash-lite` for both story and scene generation. See [`.env.example`](.env.example) for all settings. Keep private keys server-side and out of `NEXT_PUBLIC_*` variables.
+Stories and scenes use `gemini-3.5-flash-lite` by default. If generation fails before the first draft arrives, Branch tries `gemini-3.1-flash-lite` once within the same request deadline. See [`.env.example`](.env.example) for all settings. Keep private keys server-side and out of `NEXT_PUBLIC_*` variables.
 
 <details>
 <summary><strong>Use a different Gemini or OpenRouter model</strong></summary>
