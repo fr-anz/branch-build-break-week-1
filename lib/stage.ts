@@ -56,8 +56,20 @@ export const appearance = z.object({
   hair: s,
   skin: s,
   accessory: s,
+  style: s.optional(),
+  hairstyle: s.optional(),
 });
+// Positions are floor coordinates in metres. Elevation follows the support.
+const position = z.object({ x: n, z: n });
+function bounded(pos: z.infer<typeof position> | undefined, actor = false) {
+  if (!pos) return;
+  return {
+    x: clamp(pos.x, actor ? -3.5 : -5, actor ? 3.5 : 5, 0),
+    z: clamp(pos.z, actor ? -0.6 : -3, actor ? 1.4 : 2, 0),
+  };
+}
 const actor = z.object({
+  position: position.optional(),
   id: s,
   action: s,
   target: s.optional(),
@@ -66,6 +78,7 @@ const actor = z.object({
   appearance: appearance.partial().optional(),
 });
 const prop = z.object({
+  position: position.optional(),
   id: s,
   noun: s,
   category: s.optional(),
@@ -140,6 +153,12 @@ export function look(name: string, a: Partial<Appearance> = {}): Appearance {
     hair: color(a.hair, "#342736")!,
     skin: color(a.skin, ["#db925b", "#955632", "#efba8e"][(hash >>> 4) % 3])!,
     accessory: trim(a.accessory),
+    style: trim(
+      /^(hoodie|blazer|jacket|apron|suit|coat)$/i.test(a.outfit ?? "")
+        ? a.outfit
+        : a.style,
+    ),
+    hairstyle: trim(a.hairstyle),
   };
 }
 export function player(p: { name: string; age: number; focus: string }) {
@@ -147,6 +166,11 @@ export function player(p: { name: string; age: number; focus: string }) {
     age: p.age < 16 ? "young" : p.age >= 60 ? "senior" : "adult",
     build: /sport|basket|athlet/i.test(p.focus) ? "athletic" : "average",
     outfit: "#218f9c",
+    style: /food|cook|cafe/i.test(p.focus)
+      ? "apron"
+      : /business|finance|law/i.test(p.focus)
+        ? "blazer"
+        : "hoodie",
     hair: p.age >= 60 ? "#ccc5bd" : "#242033",
     accessory: /marine|div|ocean|bio/i.test(p.focus)
       ? "goggles"
@@ -222,6 +246,7 @@ function cleanProp(p: Prop): Prop {
   const noun = trim(p.noun, "Object");
   return {
     id: trim(p.id, noun),
+    position: bounded(p.position),
     noun,
     category: trim(p.category).toLowerCase(),
     catalog: trim(p.catalog),
@@ -290,6 +315,7 @@ export function cleanStage(
     actors.push({
       id,
       action: pick(actions, a.action, "wait"),
+      position: bounded(a.position, true),
       target: trim(a.target),
       holding: trim(a.holding),
       mood: pick(characterMoods, a.mood, "neutral"),
@@ -318,8 +344,22 @@ export function cleanStage(
     /caf[eé]|coffee ?shop|izakaya|restaurant|diner|bistro|pub|ramen|tea ?house/i.test(
       location + " " + (story ?? ""),
     );
+  const customIds = new Set(
+    (input.prefabs ?? [])
+      .slice(0, 3)
+      .filter((f) => f.parts.length)
+      .map((f) => trim(f.id)),
+  );
   for (const raw of input.props ?? []) {
     const p = cleanProp(raw);
+    // A generic category such as "tool" must not turn a custom model into a hammer.
+    if (
+      customIds.has(p.id) &&
+      matchNoun(p.noun, "", p.catalog).model === "unknown"
+    )
+      p.category = "";
+    const holder = actors.find((a) => a.holding === p.id);
+    if (holder) Object.assign(p, { anchor: holder.id, relation: "held_by" });
     const model = kind(p);
     if (
       (!p.catalog && isPlace(p.noun, p.category)) ||
@@ -327,11 +367,7 @@ export function cleanStage(
       props.length >= 12
     )
       continue;
-    if (
-      model === "unknown" &&
-      !input.prefabs?.some((f) => f.id === p.id && f.parts.length)
-    )
-      continue;
+    if (model === "unknown" && !customIds.has(p.id)) continue;
     if (story !== undefined) {
       if (
         world.biome === "interior" &&
@@ -351,11 +387,21 @@ export function cleanStage(
         !/computer|laptop|desk|chair|table/i.test(story)
       )
         continue;
-      if (model !== "unknown" && props.some((q) => kind(q) === model)) continue;
+      // A second person can have their own copy of the same object.
+      if (
+        model !== "unknown" &&
+        props.some(
+          (q) =>
+            kind(q) === model &&
+            q.anchor === p.anchor &&
+            q.relation === p.relation &&
+            q.noun.toLowerCase() === p.noun.toLowerCase() &&
+            !actors.some((a) => a.holding === p.id || a.target === p.id),
+        )
+      )
+        continue;
     }
     ids.add(p.id);
-    const holder = actors.find((a) => a.holding === p.id);
-    if (holder) Object.assign(p, { anchor: holder.id, relation: "held_by" });
     props.push(p);
   }
   function ensure(noun: string, relation = "behind") {
@@ -444,6 +490,9 @@ export function cleanStage(
     }
     if (model === "laptop" || model === "monitor") {
       const desk =
+        props.find(
+          (q) => q.id === p.anchor && ["table", "workbench"].includes(kind(q)),
+        ) ??
         props.find((q) => ["table", "workbench"].includes(kind(q))) ??
         ensure("Desk");
       if (desk) Object.assign(p, { relation: "on", anchor: desk.id });
@@ -568,7 +617,10 @@ export function applyChanges(base: Stage, changes: Change[], cast: Cast = {}) {
     }
     if (c.op === "relocate") {
       props = [];
-      for (const actor of actors) actor.holding = "";
+      for (const actor of actors) {
+        actor.holding = "";
+        actor.position = undefined;
+      }
     }
     if (c.op === "remove") {
       props = props.filter((p) => p.id !== id);
@@ -620,9 +672,12 @@ export type Placement = {
   h: number;
   d: number;
   yaw: number;
+  flat?: boolean;
+  seatFor?: string;
 };
 // The figure's right palm, in the same 1.94 m coordinates as the rig.
 export const grip = { x: 0.32, y: 1.04, z: 0.55 };
+export const seatedDrop = 0.24;
 export function layout(stage: Stage) {
   const map = new Map<string, Placement>();
   const { biome, weather } = stage.backdrop;
@@ -642,49 +697,136 @@ export function layout(stage: Stage) {
     [-0.88, 0.88, -2.63, 2.63],
     [0, -1.75, 1.75, -3.5, 3.5],
   ][cast.length - 1];
+  // Resolve the cast as a unit. If an AI plan cannot fit all the figures,
+  // use the known collision-free formation instead of stacking the last actor.
+  const planned = cast.map(
+    (a, i) =>
+      a.position ?? { x: slots[i], z: 1.05 - Math.abs(slots[i]) * 0.16 },
+  );
+  const fits = planned.every((a, i) =>
+    planned
+      .slice(0, i)
+      .every((b) => Math.abs(a.x - b.x) >= 1.64 || Math.abs(a.z - b.z) >= 1.8),
+  );
+  const positions = fits
+    ? planned
+    : slots.map((x) => ({ x, z: 1.05 - Math.abs(x) * 0.16 }));
   cast.forEach((actor, i) => {
-    const x = slots[i];
+    const { x, z } = positions[i];
     const target = cast.findIndex((a) => a.id === actor.target);
-    const face =
-      target >= 0 ? slots[target] : i ? slots[0] : (slots[1] ?? 0.25);
+    const face = positions[target >= 0 ? target : i ? 0 : 1];
+    const yaw =
+      face && face !== positions[i]
+        ? Math.max(
+            -1.1,
+            Math.min(1.1, Math.atan2(face.x - x, face.z - z) * 0.6),
+          )
+        : 0.21;
     map.set(actor.id, {
       x,
-      z: 1.05 - Math.abs(x) * 0.16,
+      z,
       y: ground,
       w: 1.62,
       d: 1.76,
       h: actor.appearance.age === "young" ? 1.53 : 1.85,
       yaw:
         (actor.action === "walk_away" ? Math.PI : 0) +
-        (actor.holding
-          ? 0.18
-          : Math.sign(face - x) * (cast.length === 1 ? 0.21 : 0.91)),
+        (actor.holding && target < 0 ? 0.18 : yaw),
     });
   });
   const kind = (p: Prop) => matchNoun(p.noun, p.category, p.catalog).model;
   const size = (p: Prop) => {
     const model = kind(p);
+    if (model === "unknown") {
+      const parts = stage.prefabs.find((f) => f.id === p.id)?.parts;
+      if (parts?.length) {
+        const extent = [0, 1, 2].map(
+          (i) =>
+            Math.max(...parts.map((q) => q.position[i] + q.size[i] / 2)) -
+            Math.min(...parts.map((q) => q.position[i] - q.size[i] / 2)),
+        );
+        return extent.map((v) => v / Math.max(...extent));
+      }
+    }
     return model === "unknown"
       ? [0.66, 0.66, 0.66]
       : (catalogue[model].slice(0, 3) as number[]);
   };
   const pending = new Set(stage.props);
+  // Keep working surfaces in reach. The local +Z axis is the front of a figure.
+  const stations = new Map<string, Placement>();
+  for (const actor of cast) {
+    if (actor.action !== "sit" && actor.action !== "work") continue;
+    const target = stage.props.find(
+      (p) => p.id === actor.target && kind(p) !== "chair",
+    );
+    const desk = stage.props.find(
+      (p) =>
+        ["table", "workbench"].includes(kind(p)) &&
+        !stations.has(p.id) &&
+        (target
+          ? target === p || target.anchor === p.id
+          : p.anchor === actor.id),
+    );
+    if (!desk || actor.holding) continue;
+    const person = map.get(actor.id)!;
+    person.d = 0.62;
+    person.yaw = person.x > 0 ? 0.55 : -0.55;
+    stations.set(desk.id, person);
+  }
+
+  for (const actor of cast) {
+    if (actor.action !== "sit") continue;
+    const chair = stage.props.find(
+      (p) =>
+        pending.has(p) &&
+        kind(p) === "chair" &&
+        (p.anchor === actor.id || p.id === actor.target),
+    );
+    if (!chair) continue;
+    const a = map.get(actor.id)!;
+    const rig = a.h / 1.94;
+    pending.delete(chair);
+
+    map.set(chair.id, {
+      x: a.x - Math.sin(a.yaw) * 0.06 * rig,
+      z: a.z - Math.cos(a.yaw) * 0.06 * rig,
+      seatFor: actor.id,
+      y: ground,
+      w: 0.65 * rig,
+      h: 0.96 * rig,
+      d: 0.62 * rig,
+      yaw: a.yaw,
+    });
+  }
+  const slot = (q: Prop) => size(q)[0] * Math.min(q.scale ?? 1, 1.2);
+  const span = (items: Prop[]) => items.reduce((sum, q) => sum + slot(q), 0);
+  function surfaceOffset(items: Prop[], item: Prop, width: number) {
+    const before = span(items.slice(0, items.indexOf(item)));
+    return ((before + slot(item) / 2) / span(items) - 0.5) * width;
+  }
   function place(p: Prop) {
     if (!pending.delete(p)) return;
     const model = kind(p);
-    const [width, height, depth] = size(p);
+    let [width, height, depth] = size(p);
     const parent = stage.props.find((q) => q.id === p.anchor && q !== p);
     const surface =
       p.relation === "on" &&
       parent &&
       ["table", "workbench", "platform", "crate"].includes(kind(parent));
-    if (surface) place(parent);
+    if (parent) place(parent);
+    const flat = surface && ["book", "letter", "phone"].includes(model);
+    if (flat) [height, depth] = [depth, height];
     const a = map.get(p.anchor!) ?? map.get("you")!;
     const held =
       p.relation === "held_by" && cast.some((c) => c.id === p.anchor);
+    const station = stations.get(p.anchor!);
     const siblings = surface
       ? stage.props.filter((q) => q.relation === "on" && q.anchor === p.anchor)
       : [];
+    // Allocate tabletop space by width so a mug cannot squeeze a laptop
+    // down to the same footprint as a sheet of paper.
+    const totalWidth = span(siblings);
     const scale = held
       ? (a.h / 1.94) *
         (model === "rake"
@@ -696,7 +838,7 @@ export function layout(stage: Stage) {
           surface
             ? Math.min(
                 (0.88 * a.d) / depth,
-                (0.9 * a.w) / siblings.length / width,
+                (0.9 * a.w * Math.min(p.scale ?? 1, 1.2)) / totalWidth,
               )
             : Infinity,
         );
@@ -717,26 +859,87 @@ export function layout(stage: Stage) {
           rig *
             (grip.y -
               (cast.find((c) => c.id === p.anchor)?.action === "sit"
-                ? 0.16
+                ? seatedDrop
                 : 0)) -
           h / 2;
     } else if (surface && map.has(parent.id)) {
       y = a.y + a.h;
-      x += ((siblings.indexOf(p) + 0.5) / siblings.length - 0.5) * a.w;
+      x += surfaceOffset(siblings, p, a.w);
+      if (
+        station &&
+        ["monitor", "laptop", "book", "phone", "letter"].includes(model)
+      ) {
+        yaw = Math.PI;
+        z -= (a.d - d) * 0.4;
+      }
+    } else if (
+      p.relation === "under" &&
+      parent &&
+      map.has(parent.id) &&
+      kind(parent) === "table" &&
+      h < a.h * 0.8 &&
+      w < a.w * 0.68 &&
+      d < a.d * 0.85 &&
+      ![...map.values()].some(
+        (b) =>
+          b !== a &&
+          Math.abs(x - b.x) < (w + b.w) / 2 &&
+          Math.abs(z - b.z) < (d + b.d) / 2 &&
+          b.y < y + h,
+      )
+    ) {
+      // Inside the clearance between the four table legs.
+      z = a.z;
     } else {
       const side =
         p.relation === "left_of" ? -1 : p.relation === "right_of" ? 1 : 0;
       const boat = model === "boat" && biome === "coast";
       const back = boat ? -4.6 : p.relation === "far_background" ? -3.3 : -0.25;
       if (boat) y = 0;
-      x = side && w < 2.2 ? side * (Math.max(...slots) + 1 + w / 2) : 0;
-      z = x !== 0 ? 0.55 : back - d / 2;
-      if (boat) ((x = 0), (z = back - d / 2));
+      const worker = stations.get(p.id);
+      if (worker) {
+        const operator = cast.find((actor) => map.get(actor.id) === worker);
+        const items = stage.props.filter(
+          (q) => q.relation === "on" && q.anchor === p.id,
+        );
+        const active =
+          items.find((q) => q.id === operator?.target) ??
+          items.find((q) => ["laptop", "monitor"].includes(kind(q)));
+        const offset = active ? surfaceOffset(items, active, w) : 0;
+        x = worker.x + Math.sign(worker.yaw) * 0.36 - offset;
+        z = worker.z + worker.d / 2 + d / 2 + 0.15;
+      } else if (side) {
+        x = a.x + side * ((a.w + w) / 2 + 0.18);
+      } else if (p.relation === "in_front_of") {
+        z = a.z + (a.d + d) / 2 + 0.18;
+      } else if (p.relation === "behind") {
+        z = a.z - (a.d + d) / 2 - 0.18;
+      } else {
+        z = back - d / 2;
+      }
+      if (!worker && p.position) {
+        if (!side || side * (p.position.x - a.x) >= (a.w + w) / 2)
+          x = p.position.x;
+        if (p.relation === "behind") z = Math.min(z, p.position.z);
+        else if (p.relation === "in_front_of") z = Math.max(z, p.position.z);
+        else if (p.relation !== "far_background") z = p.position.z;
+      }
+      if (boat) z = back - d / 2;
       // Search nearest free spaces across the stage, then behind it.
       const start = x;
-      const occupied = [...map.values()];
+      const obscuresFace = () =>
+        h > 1.18 &&
+        cast.some((actor) => {
+          const person = map.get(actor.id)!;
+          return (
+            z > person.z &&
+            Math.abs(x - person.x - 0.19 * (z - person.z)) < w / 2 + 0.32
+          );
+        });
+      const occupied = [...map.values()].filter((b) => !b.seatFor);
       for (
         let i = 0;
+        obscuresFace() ||
         occupied.some(
           (b) =>
             Math.abs(x - b.x) < (w + b.w) / 2 + 0.14 &&
@@ -746,22 +949,47 @@ export function layout(stage: Stage) {
       ) {
         const step = i % 16;
         if (step === 15) {
-          z -= d + 0.25;
+          z += (worker || p.relation === "in_front_of" ? 1 : -1) * (d + 0.25);
           x = start;
         } else
-          x = start + (step % 2 ? -1 : 1) * (1 + Math.floor(step / 2)) * 0.38;
+          x =
+            start +
+            (side
+              ? side * (step + 1)
+              : (step % 2 ? -1 : 1) * (1 + Math.floor(step / 2))) *
+              0.38;
       }
     }
-    map.set(p.id, { x, y, z, w, h, d, yaw });
+    map.set(p.id, { x, y, z, w, h, d, yaw, ...(flat ? { flat: true } : {}) });
   }
   const rank = (p: Prop) =>
     p.relation === "held_by"
       ? 0
-      : kind(p) === "rows"
+      : stations.has(p.id) || kind(p) === "rows"
         ? 1
         : p.id === stage.focal
           ? 2
           : 3;
   [...stage.props].sort((a, b) => rank(a) - rank(b)).forEach(place);
+  for (const actor of cast) {
+    if (
+      !actor.target ||
+      actor.holding ||
+      !["point", "walk_toward", "walk_away", "work"].includes(actor.action)
+    )
+      continue;
+    const person = map.get(actor.id)!;
+    const target = map.get(actor.target);
+    if (
+      !target ||
+      target === person ||
+      target.seatFor ||
+      [...stations.values()].includes(person)
+    )
+      continue;
+    person.yaw =
+      Math.atan2(target.x - person.x, target.z - person.z) +
+      (actor.action === "walk_away" ? Math.PI : 0);
+  }
   return map;
 }

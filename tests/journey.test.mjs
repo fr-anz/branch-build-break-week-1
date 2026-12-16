@@ -775,3 +775,249 @@ test("age advances from the starting snapshot through the end of year seven", ()
     [24, 25, 26, 27, 28, 29, 30, 31],
   );
 });
+
+test("a seated player faces a supported laptop, with a chair, flat papers and space under the desk", () => {
+  const scene = cleanStage(
+    world("Office"),
+    {
+      actors: [{ id: "you", action: "sit", target: "pc" }],
+      props: [
+        { id: "bag", noun: "briefcase", relation: "under", anchor: "desk" },
+        { id: "pc", noun: "laptop", relation: "on", anchor: "desk" },
+        { id: "paper", noun: "invoice", relation: "on", anchor: "desk" },
+        { id: "desk", noun: "desk" },
+        { id: "seat", noun: "chair", anchor: "you" },
+      ],
+    },
+    {},
+    "You sit at the laptop to review an invoice.",
+  );
+  const boxes = layout(scene);
+  const actor = boxes.get("you"),
+    desk = boxes.get("desk"),
+    pc = boxes.get("pc");
+  const seat = boxes.get("seat"),
+    bag = boxes.get("bag"),
+    paper = boxes.get("paper");
+  assert.equal(seat.seatFor, "you");
+  assert.equal(seat.yaw, actor.yaw);
+  assert.ok(Math.hypot(seat.x - actor.x, seat.z - actor.z) < 0.1);
+  assert.ok(desk.z > actor.z && pc.z > actor.z && pc.z < desk.z);
+  assert.ok(
+    Math.abs(Math.atan2(pc.x - actor.x, pc.z - actor.z) - actor.yaw) < 0.2,
+  );
+  assert.equal(pc.y, desk.y + desk.h);
+  assert.equal(pc.yaw, Math.PI);
+  assert.ok(paper.flat && paper.h < paper.d && paper.y === pc.y);
+  assert.equal(bag.x, desk.x);
+  assert.equal(bag.z, desk.z);
+  assert.ok(bag.h < desk.h);
+});
+
+test("two people can each keep a mug through a scene change", () => {
+  const scene = cleanStage(
+    world("Café"),
+    {
+      actors: [
+        { id: "you", action: "talk", holding: "a" },
+        { id: "Kim", action: "listen", holding: "b" },
+      ],
+      props: [
+        { id: "a", noun: "mug" },
+        { id: "b", noun: "mug" },
+      ],
+    },
+    {},
+    "You and Kim each hold a mug.",
+  );
+  const boxes = layout(applyChanges(scene, [{ op: "backdrop", time: "dusk" }]));
+  for (const [id, prop] of [
+    ["you", "a"],
+    ["Kim", "b"],
+  ]) {
+    const person = boxes.get(id),
+      mug = boxes.get(prop);
+    assert.ok(Math.hypot(person.x - mug.x, person.z - mug.z) < 0.7);
+    assert.ok(mug.y > person.y + 0.7);
+  }
+});
+
+test("pointing follows a prop target, and a forward reference lands in front of its anchor", () => {
+  const boxes = layout(
+    cleanStage(world("Hall"), {
+      actors: [{ id: "you", action: "point", target: "board" }],
+      props: [
+        {
+          id: "award",
+          noun: "trophy",
+          relation: "in_front_of",
+          anchor: "board",
+        },
+        { id: "board", noun: "whiteboard", relation: "left_of", anchor: "you" },
+      ],
+    }),
+  );
+  const board = boxes.get("board"),
+    award = boxes.get("award"),
+    person = boxes.get("you");
+  assert.ok(board.x < person.x && award.z > board.z);
+  assert.equal(person.yaw, Math.atan2(board.x - person.x, board.z - person.z));
+});
+
+test("a custom tool keeps its long, narrow silhouette instead of a generic hammer", () => {
+  const scene = cleanStage(world("Studio"), {
+    props: [{ id: "stylus", noun: "stylus", category: "tool" }],
+    prefabs: [
+      {
+        id: "stylus",
+        parts: [
+          {
+            shape: "cylinder",
+            position: [0, 0, 0],
+            size: [0.1, 1, 0.1],
+            color: "#111111",
+          },
+        ],
+      },
+    ],
+  });
+  const stylus = layout(scene).get("stylus");
+  assert.equal(stylus.h / stylus.w, 10);
+});
+
+test("AI blocking preserves valid positions across a public replay and resets on relocation", () => {
+  const scene = cleanStage(world("Market street"), {
+    actors: [
+      { id: "you", action: "listen", position: { x: -1.2, z: 0.42 } },
+      {
+        id: "Lin",
+        action: "talk",
+        position: { x: 1.1, z: 1.2 },
+        appearance: { hairstyle: "bun", outfit: "blazer" },
+      },
+    ],
+    props: [{ id: "bike", noun: "bicycle", position: { x: 2.1, z: -2.25 } }],
+  });
+  const run = sampleRun();
+  run.turns[0].stage = scene;
+  const saved = decode(serialize(JSON.stringify(run), true), true).turns[0]
+    .stage;
+  assert.equal(saved.actors[1].appearance.style, "blazer");
+  assert.equal(saved.actors[1].appearance.hairstyle, "bun");
+  const boxes = layout(saved);
+  assert.equal(boxes.get("you").x, -1.2);
+  assert.equal(boxes.get("Lin").z, 1.2);
+  assert.equal(boxes.get("bike").z, -2.25);
+  const next = applyChanges(saved, [
+    { op: "relocate", setting: "Hotel lobby", biome: "interior" },
+  ]);
+  assert.ok(next.actors.every((a) => !a.position));
+});
+
+test("out-of-bounds and overlapping AI coordinates never stack people or suspend held objects", () => {
+  const scene = cleanStage(world("Workshop"), {
+    actors: ["you", "Lee", "Mai", "Ken", "Tao"].map((id) => ({
+      id,
+      action: "wait",
+      position: { x: 999, z: 999 },
+    })),
+    props: [
+      {
+        id: "phone",
+        noun: "phone",
+        anchor: "you",
+        relation: "held_by",
+        position: { x: -999, z: -999 },
+      },
+    ],
+  });
+  const boxes = layout(scene);
+  assert.equal(new Set(scene.actors.map((a) => boxes.get(a.id).x)).size, 5);
+  assert.ok(Math.abs(boxes.get("phone").x - boxes.get("you").x) < 0.7);
+  assert.equal(scene.actors[0].position.x, 3.5);
+});
+
+test("joint chains keep bone lengths, hand contact and stationary reduced-motion poses", async () => {
+  const { workshop } = await import("../app/realm/models.ts");
+  const { Vector3 } = await import("three");
+  const kit = workshop();
+  try {
+    const keyboard = new Vector3(0, 1.01, 0.58);
+    const actions = [
+      "walk_toward",
+      "walk_away",
+      "sit",
+      "work",
+      "talk",
+      "give",
+      "hug",
+      "celebrate",
+      "slump",
+      "point",
+      "argue",
+      "receive",
+      "wait",
+      "listen",
+    ];
+    for (const action of actions) {
+      const actor = cleanStage(world("Office"), {
+        actors: [{ id: "you", action }],
+      }).actors[0];
+      const person = kit.person(actor, false, keyboard, true);
+      const matrices = () => {
+        person.root.updateMatrixWorld(true);
+        const m = [];
+        person.root.traverse((o) => m.push(...o.matrixWorld.elements));
+        return m;
+      };
+      person.animate(1, 1, true);
+      const still = matrices();
+      person.animate(43, 1, true);
+      assert.deepEqual(matrices(), still);
+      for (const t of [0, 0.25, 1.8, 5.3]) {
+        person.animate(t, 1);
+        assert.ok(matrices().every(Number.isFinite));
+        for (const side of ["left", "right"]) {
+          const shoulder = person.root.getObjectByName(side + " arm");
+          const elbow = person.root.getObjectByName(side + " arm joint");
+          const wrist = person.root.getObjectByName(side + " arm tip");
+          const pos = (o) => o.getWorldPosition(new Vector3());
+          assert.ok(shoulder.isBone && elbow.isBone && wrist.isBone);
+          assert.ok(Math.abs(pos(wrist).distanceTo(pos(elbow)) - 0.354) < 1e-6);
+          assert.ok(
+            Math.abs(pos(elbow).distanceTo(pos(shoulder)) - 0.354) < 1e-6,
+          );
+          if (action === "sit")
+            assert.ok(pos(wrist).distanceTo(keyboard) < 0.14);
+          const ankle = pos(person.root.getObjectByName(side + " leg tip"));
+          assert.ok(ankle.y >= 0.0939, action + " foot below floor");
+        }
+      }
+    }
+  } finally {
+    kit.dispose();
+  }
+});
+
+test("regional scenery is tied to the named location and kept outside the play floor", async () => {
+  const { placeDetails, district } = await import("../app/realm/places.ts");
+  assert.equal(district("Cebu City market"), "philippines");
+  assert.equal(district("Shibuya street"), "japan");
+  assert.equal(district("Montmartre"), "france");
+  const sets = ["Cebu City", "Kyoto", "Paris", "Unspecified street"].map(
+    (setting) => {
+      const items = [];
+      placeDetails(world(setting), (...args) => items.push(args));
+      assert.ok(
+        items.every(
+          ([, x, y, z]) => [x, y, z].every(Number.isFinite) && z < -3.2,
+        ),
+      );
+      return items;
+    },
+  );
+  assert.deepEqual(sets[3], []);
+  assert.ok(sets.slice(0, 3).every((s) => s.length > 0));
+  assert.notDeepEqual(sets[0], sets[1]);
+  assert.notDeepEqual(sets[1], sets[2]);
+});

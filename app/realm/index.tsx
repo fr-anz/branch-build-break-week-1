@@ -138,10 +138,11 @@ function start(
     camera.aspect = width / Math.max(1, height) || 1;
     camera.updateProjectionMatrix();
     const portrait = width <= 720;
-    camera.projectionMatrix.elements[8] = portrait
+    const full = read().fullViewport;
+    camera.projectionMatrix.elements[8] = full || portrait
       ? 0
       : -Math.min(0.56, 530 / width);
-    camera.projectionMatrix.elements[9] = portrait ? -0.57 : -0.055;
+    camera.projectionMatrix.elements[9] = full ? 0 : portrait ? -0.57 : -0.055;
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     const scale = Math.min(
       devicePixelRatio,
@@ -318,7 +319,10 @@ function start(
         // Fit the whole cast in the part of the frustum clear of the story panel.
         const available =
           camera.aspect * (1 - Math.abs(camera.projectionMatrix.elements[8]));
-        const fit = (actors.span * 1.34) / available;
+        // Leave room for the front corners of desks on narrow screens.
+        const fit =
+          (actors.span * 1.34) / available +
+          Math.max(0, actors.focus.z - 0.6) * 2.7;
         const range =
           Math.max(
             { close: 5.55, street: 6.6, wide: 8, aerial: 9 }[shot],

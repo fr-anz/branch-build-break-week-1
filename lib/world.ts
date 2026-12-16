@@ -76,6 +76,7 @@ export type Vitals = { health: number; joy: number; skill: number; wealth: numbe
 export type RealmPhase = "forming" | "idle" | "flash" | "outcome" | "ending";
 
 export type RealmProps = {
+  fullViewport?: boolean;
   stage?: import("./stage").Stage;
   base?: import("./stage").Stage;
   world: World | null;

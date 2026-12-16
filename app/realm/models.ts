@@ -1,7 +1,9 @@
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { grain } from "./surfaces";
 import { matchNoun } from "../../lib/catalog";
-import { grip, type Stage, type Prop } from "../../lib/stage";
+import { figure } from "./figure";
+import { type Stage, type Prop } from "../../lib/stage";
 
 const dark = "#242638",
   white = "#f9eacf",
@@ -9,6 +11,36 @@ const dark = "#242638",
   glass = "#5387a4",
   wood = "#a85e3e",
   red = "#dd4c44";
+type Finish =
+  | "skin"
+  | "hair"
+  | "fabric"
+  | "metal"
+  | "display"
+  | "ceramic"
+  | "wood"
+  | "paint";
+export type Toolbox = (
+  root: T.Object3D,
+  finish?: Finish,
+) => {
+  box: Primitive;
+  ball: Primitive;
+  tube: Primitive;
+  add: (shape: "torus", ...args: Parameters<Primitive>) => T.Mesh;
+};
+type Primitive = (
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  d: number,
+  c: string,
+  rz?: number,
+  rx?: number,
+) => T.Mesh;
+
 export function workshop() {
   const geometry = {
     box: new RoundedBoxGeometry(1, 1, 1, 1, 0.06),
@@ -18,8 +50,11 @@ export function workshop() {
     torus: new T.TorusGeometry(0.4, 0.1, 6, 16),
     capsule: new T.CapsuleGeometry(0.35, 0.3, 3, 10),
   };
+  let seed = 193;
+  const weave = grain(() => (seed = Math.imul(seed, 16807) >>> 0) / 4294967296);
+  weave.repeat.set(2, 2);
   const materials = new Map<string, T.MeshStandardMaterial>();
-  function tools(root: T.Group) {
+  function tools(root: T.Object3D, finish?: Finish) {
     function add(
       shape: keyof typeof geometry,
       x: number,
@@ -32,14 +67,39 @@ export function workshop() {
       rz = 0,
       rx = 0,
     ) {
-      let mat = materials.get(c);
+      const surface =
+        finish ??
+        (c === gold || c === "#bbc2cd"
+          ? "metal"
+          : c === glass
+            ? "display"
+            : c === wood
+              ? "wood"
+              : "paint");
+      const key = surface + c + (shape === "cone" ? "-flat" : "");
+      let mat = materials.get(key);
       if (!mat) {
         mat = new T.MeshStandardMaterial({
           color: c,
-          roughness: 0.72,
-          flatShading: true,
+          roughness: {
+            skin: 0.62,
+            hair: 0.52,
+            fabric: 0.94,
+            metal: 0.27,
+            display: 0.14,
+            ceramic: 0.22,
+            wood: 0.55,
+            paint: 0.42,
+          }[surface],
+          metalness:
+            surface === "metal" ? 0.66 : surface === "paint" ? 0.12 : 0,
+          emissive: surface === "display" ? c : "#000000",
+          emissiveIntensity: surface === "display" ? 0.36 : 0,
+          bumpMap: surface === "wood" || surface === "fabric" ? weave : null,
+          bumpScale: surface === "wood" ? 0.002 : 0.0006,
+          flatShading: shape === "cone",
         });
-        materials.set(c, mat);
+        materials.set(key, mat);
       }
       const mesh = new T.Mesh(geometry[shape], mat);
       mesh.position.set(x, y, z);
@@ -59,7 +119,10 @@ export function workshop() {
   }
   function model(p: Prop, stage: Stage) {
     const root = new T.Group(),
-      { add, box, ball, tube } = tools(root);
+      { add, box, ball, tube } = tools(
+        root,
+        /\b(mug|cup)\b/i.test(p.noun) ? "ceramic" : undefined,
+      );
     const { model: m, label: needsLabel } = matchNoun(
       p.noun,
       p.category,
@@ -316,8 +379,17 @@ export function workshop() {
               0.02,
               white,
             );
-          if (m !== "phone")
-            box(0, 0.06, 0, m === "monitor" ? 0.5 : 1, 0.1, 1, dark);
+          if (m === "monitor") {
+            box(0, 0.1, -0.1, 0.09, 0.2, 0.58, dark);
+            box(0, 0.03, 0, 0.46, 0.06, 1, dark);
+          } else if (m === "laptop") {
+            box(0, 0.055, 0.09, 1, 0.09, 1, "#566172");
+            box(0, 0.101, 0, 0.88, 0.014, 0.43, dark);
+            for (let i = 0; i < 4; i++)
+              box(0, 0.11, -0.15 + i * 0.1, 0.83, 0.01, 0.019, "#707e8a");
+            box(0, 0.103, 0.39, 0.34, 0.012, 0.22, "#9eacb5");
+            box(0, 0.54, -0.409, 0.12, 0.1, 0.02, "#a6b8cc");
+          }
           break;
         case "camera":
           box(0, 0.45, 0, 1, 0.68, 0.52, dark);
@@ -366,17 +438,30 @@ export function workshop() {
         case "kit":
         case "case":
           box(0, 0.45, 0, 1, 0.8, 1, m === "kit" ? white : c);
-          box(0, 0.9, 0, 0.48, 0.22, 0.36, dark);
+          box(0, 1, 0, 0.43, 0.07, 0.22, dark);
+          for (const i of sides) {
+            box(i * 0.18, 0.91, 0, 0.07, 0.17, 0.22, dark);
+            box(i * 0.32, 0.75, 0.51, 0.11, 0.15, 0.06, gold);
+            if (m === "case")
+              box(i * 0.32, 0.38, 0.51, 0.075, 0.66, 0.04, dark);
+          }
           if (m === "kit") cross();
           break;
         case "book":
         case "letter":
-          box(0, 0.5, 0, 1, 1, 1, m === "book" ? c : white);
+          box(0, 0.5, 0, 1, 1, 1, white);
           if (m === "book") {
+            box(0, 0.5, -0.54, 1.05, 1.04, 0.08, c);
+            box(-0.491, 0.5, 0, 0.086, 1.04, 1.13, c);
             hinge = new T.Group();
             root.add(hinge);
             hinge.position.set(-0.47, 0.5, 0.55);
-            tools(hinge).box(0.46, 0, 0, 0.95, 0.98, 0.07, c);
+            const cover = tools(hinge);
+            cover.box(0.485, 0, 0, 1.02, 1.04, 0.078, c);
+            cover.box(0.48, 0.18, 0.05, 0.61, 0.29, 0.034, white);
+            for (const y of [0.13, 0.22])
+              cover.box(0.48, y, 0.075, 0.42, 0.03, 0.017, dark);
+            cover.box(0.83, 0, 0.053, 0.05, 1.04, 0.048, gold);
           }
           box(-0.43, 0.5, 0.5, 0.09, 1, 0.1, wood);
           for (let i = 0; i < 3; i++)
@@ -435,13 +520,35 @@ export function workshop() {
           break;
         case "mug":
           tube(0, 0.5, 0, 0.78, 1, 0.86, c);
+          add("torus", 0, 1, 0, 0.85, 0.94, 0.33, white, 0, Math.PI / 2);
+          tube(0, 0.054, 0, 0.71, 0.108, 0.78, c);
           add("torus", 0.4, 0.52, 0, 0.46, 0.6, 0.46, c);
           tube(0, 1, 0, 0.69, 0.02, 0.76, wood);
           break;
         case "guitar":
-          ball(0, 0.22, 0, 1, 0.44, 1, wood);
-          box(0, 0.64, 0, 0.18, 0.75, 0.45, dark);
-          ball(0, 0.27, 0.5, 0.36, 0.13, 0.1, dark);
+          ball(0, 0.2, 0, 1, 0.38, 0.93, wood);
+          ball(0, 0.37, 0, 0.77, 0.284, 0.88, wood);
+          box(0, 0.652, 0, 0.15, 0.607, 0.32, "#492c22");
+          box(0, 0.947, 0, 0.194, 0.132, 0.42, wood);
+          ball(0, 0.307, 0.437, 0.316, 0.12, 0.09, "#321d1d");
+          box(0, 0.16, 0.46, 0.39, 0.032, 0.064, dark);
+          for (let fret = 0; fret < 10; fret++)
+            box(0, 0.46 + fret * 0.043, 0.166, 0.16, 0.006, 0.045, white);
+          for (const side of sides)
+            for (let i = 0; i < 3; i++) {
+              box(side * 0.119, 0.91 + i * 0.035, 0, 0.064, 0.015, 0.22, gold);
+              box(
+                side * (0.012 + i * 0.025),
+                0.53,
+                0.351,
+                0.008,
+                0.75,
+                0.019,
+                white,
+                0,
+                -0.36,
+              );
+            }
           break;
         case "sign":
           box(0, 0.4, 0, 0.07, 0.8, 0.41, dark);
@@ -585,147 +692,13 @@ export function workshop() {
       }
     return { root, needsLabel: needsLabel && !custom?.parts.length, hinge };
   }
-  function person(a: Stage["actors"][number]) {
-    const root = new T.Group(),
-      body = new T.Group();
-    root.add(body);
-    const { box, ball, tube } = tools(body);
-    const { hair, skin, outfit, accessory, build } = a.appearance;
-    const pose = a.action,
-      sitting = pose === "sit",
-      low = pose === "slump" || a.mood === "sad";
-    const broad = /broad|athletic|stocky/.test(build) ? 1.2 : 1;
-    box(0, 1.08, 0, 0.49 * broad, 0.62, 0.31, outfit);
-    box(0, 1.28, 0.16, 0.09, 0.2, 0.03, white);
-    tube(0, 1.42, 0, 0.19, 0.23, 0.19, skin);
-    ball(0, 1.65, 0, 0.49, 0.53, 0.46, skin);
-    ball(0, 1.81, -0.035, 0.53, 0.31, 0.5, hair);
-    ball(0, 1.67, -0.13, 0.51, 0.4, 0.29, hair);
-    box(0, 1.55, 0.215, 0.09, 0.018, 0.014, "#70393a");
-    if (/cap|hat|helmet/i.test(accessory)) {
-      ball(0, 1.87, 0, 0.58, 0.29, 0.55, outfit);
-      box(0, 1.83, 0.23, 0.53, 0.05, 0.25, outfit);
-    } else if (/bag|satchel|pack/i.test(accessory)) {
-      box(0, 1.12, 0.176, 0.075, 0.74, 0.04, wood, -0.61);
-      box(0.25, 0.88, 0, 0.22, 0.31, 0.44, wood);
-    } else if (accessory && !/glasses|goggles/i.test(accessory)) {
-      box(-0.14, 1.22, 0.16, 0.1, 0.14, 0.025, gold);
-    }
-    const sides = [-1, 1];
-    const arms: T.Group[] = [],
-      legs: T.Group[] = [];
-    for (const i of sides) {
-      ball(i * 0.106, 1.66, 0.207, 0.039, 0.057, 0.041, dark);
-      ball(i * 0.23, 1.61, 0, 0.08, 0.13, 0.09, skin);
-      if (/glasses|goggles/i.test(accessory))
-        tools(body).add(
-          "torus",
-          i * 0.108,
-          1.66,
-          0.222,
-          0.21,
-          0.18,
-          0.11,
-          dark,
-        );
-      const arm = new T.Group(),
-        leg = new T.Group();
-      root.add(leg);
-      body.add(arm);
-      arms.push(arm);
-      legs.push(leg);
-      arm.position.set(i * 0.29 * broad, 1.32, 0);
-      tools(arm).box(0, -0.19, 0, 0.17, 0.41, 0.21, outfit);
-      tools(arm).box(0, -0.47, 0, 0.139, 0.26, 0.16, skin);
-      tools(arm).ball(0, -0.62, 0, 0.165, 0.19, 0.19, skin);
-      leg.position.set(i * 0.135, 0.84, 0);
-      tools(leg).box(0, -0.2, 0, 0.21, 0.44, 0.24, dark);
-      tools(leg).box(
-        0,
-        sitting ? -0.43 : -0.59,
-        sitting ? 0.36 : 0,
-        0.19,
-        0.4,
-        0.22,
-        dark,
-      );
-      tools(leg).box(
-        0,
-        sitting ? -0.61 : -0.77,
-        sitting ? 0.42 : 0.05,
-        0.215,
-        0.14,
-        0.34,
-        "#41343a",
-      );
-      if (sitting) {
-        leg.children[0].rotation.x = -1.57;
-        leg.children[0].position.set(0, 0, 0.18);
-      }
-    }
-    if (sitting) {
-      root.position.y =
-        (-0.16 * (a.appearance.age === "young" ? 1.53 : 1.85)) / 1.94;
-      tools(root).box(0, 0.455, -0.09, 0.55, 0.59, 0.52, wood);
-    }
-    const walk = pose.startsWith("walk");
-    return {
-      root,
-      animate(t: number, progress: number) {
-        const swing = Math.sin(t * (walk ? 7 : 3));
-        body.rotation.x = a.holding
-          ? 0
-          : (low
-              ? 0.34
-              : pose === "work"
-                ? 0.2
-                : pose === "listen"
-                  ? 0.09
-                  : 0) * progress;
-        body.position.z = -body.rotation.x * 0.81;
-        body.position.y = a.holding
-          ? 0
-          : 0.012 * swing + (pose === "celebrate" ? 0.08 * Math.abs(swing) : 0);
-        arms.forEach((arm, j) => {
-          if (a.holding && j === 1) {
-            arm.position.x = grip.x;
-            arm.rotation.set(-Math.atan2(grip.z, 1.32 - grip.y), 0, 0);
-            return;
-          }
-          const both =
-            pose === "hug" ||
-            pose === "receive" ||
-            pose === "work" ||
-            pose === "argue";
-          arm.rotation.z =
-            (j ? 1 : -1) *
-            T.MathUtils.lerp(
-              0.12,
-              pose === "celebrate" ? 2.55 : pose === "hug" ? 0.65 : 0.12,
-              progress,
-            );
-          arm.rotation.x = walk
-            ? swing * (j ? -0.48 : 0.48)
-            : both ||
-                (j === 0 &&
-                  (pose === "give" || pose === "point" || pose === "talk"))
-              ? -(pose === "point" ? 1.52 : pose === "talk" ? 0.86 : 1.17) +
-                swing * (pose === "argue" ? 0.44 : 0.13)
-              : pose === "sit"
-                ? -0.72
-                : -0.07;
-          arm.rotation.x *= progress;
-          legs[j].rotation.x = walk ? swing * (j ? 0.54 : -0.54) : 0;
-        });
-      },
-    };
-  }
   return {
     model,
-    person,
+    person: figure.bind(null, tools),
     dispose() {
       Object.values(geometry).forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
+      weave.dispose();
     },
   };
 }

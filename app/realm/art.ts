@@ -1,4 +1,5 @@
 import * as T from "three";
+import { placeDetails } from "./places";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { cedar, flame, grain, noise, reflection } from "./surfaces";
 import type { World } from "../../lib/world";
@@ -20,6 +21,7 @@ export function compose(w: World, previous?: T.Scene, staged = false) {
     sea = b === "underwater",
     space = b === "space",
     room = b === "interior",
+    office = room && /\b(office|coworking|co-working|cubicle|conference room)\b/i.test(w.setting),
     ice = b === "arctic",
     city = b === "city",
     sand = b === "desert",
@@ -39,7 +41,7 @@ export function compose(w: World, previous?: T.Scene, staged = false) {
         : green
           ? "#63835a"
           : room
-            ? "#995535"
+            ? office ? "#74838c" : "#995535"
             : sea
               ? "#156275"
               : b === "coast"
@@ -519,6 +521,7 @@ export function compose(w: World, previous?: T.Scene, staged = false) {
         mix(ground, steel, r() * 0.55),
       );
   }
+  if (staged) placeDetails(w, add);
   if (room) {
     for (let i = -20; i <= 20; i++)
       box(i, 0.002, 0, 0.978, 0.025, 49, mix(ground, steel, r() * 0.47));
@@ -531,6 +534,30 @@ export function compose(w: World, previous?: T.Scene, staged = false) {
       }
     }
     for (const y of [1, 4, 7]) box(0, y, -5.76, 29, 0.16, 0.3, steel);
+    if (office) {
+      // Window bays, a low run of filing cabinets and a spine of binders.
+      const skyColor = night ? "#233456" : wet ? "#879cab" : "#a4d4ee";
+      for (let i = -4; i <= 4; i++) {
+        const x = i * 1.22;
+        neon(x, 2.52, -5.52, 1.17, 3.1, 0.04, skyColor);
+        const h = 0.6 + r() * 1.25;
+        box(x, 1 + h / 2, -5.47, 0.86, h, 0.04, mix(steel, skyColor, 0.45));
+        for (let j = 0; j < 3; j++)
+          neon(x, 1.18 + j * 0.16, -5.44, 0.64, 0.044, 0.01, night ? glow : "#c0dfed");
+        box(x, 0.52, -5.12, 1.2, 1, 0.72, "#697881");
+        for (const y of [0.29, 0.75]) {
+          box(x, y, -4.74, 1.15, 0.43, 0.05, "#b4b9b0");
+          box(x, y + 0.08, -4.69, 0.26, 0.03, 0.05, steel);
+        }
+      }
+      box(0, 1.05, -5.1, 11, 0.07, 0.88, "#c69a74");
+      for (const x of [-3.6, -1.5, 2.7]) {
+        for (let j = 0; j < 6; j++) {
+          box(x + j * 0.1, 1.29, -5, 0.09, 0.41, 0.3, [base, second, accent][j % 3]);
+          box(x + j * 0.1, 1.33, -4.845, 0.06, 0.1, 0.01, "#e7eadc");
+        }
+      }
+    }
     if (/izakaya|caf[eé]|restaurant|bistro|pub|ramen/i.test(w.setting)) {
       // Bottles and crockery on the back bar, clear of the stage.
       for (const y of [1.3, 2.25]) {

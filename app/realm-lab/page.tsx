@@ -40,6 +40,86 @@ function sample(
     ],
   };
 }
+const examples = [
+  sample(
+    "Kyoto shopping street",
+    "city",
+    "traditional",
+    "dusk",
+    "clear",
+    "hopeful",
+    "street",
+    "#364160 #bd5741 #ffd57e",
+    68,
+    62,
+    "shop",
+  ),
+  sample(
+    "Cebu City market street",
+    "city",
+    "modern",
+    "day",
+    "clear",
+    "joyful",
+    "street",
+    "#315665 #d47745 #f8c551",
+    55,
+    64,
+    "market",
+  ),
+  sample(
+    "Paris neighbourhood street",
+    "city",
+    "traditional",
+    "day",
+    "cloudy",
+    "calm",
+    "street",
+    "#384962 #c59368 #ebc38d",
+    52,
+    78,
+    "shop",
+  ),
+  sample(
+    "Tokyo coffee shop",
+    "interior",
+    "traditional",
+    "dusk",
+    "clear",
+    "calm",
+    "street",
+    "#422943 #99422a #ffbf67",
+    40,
+    65,
+    "shop",
+  ),
+  sample(
+    "Manila co-working office",
+    "interior",
+    "modern",
+    "day",
+    "clear",
+    "hopeful",
+    "close",
+    "#263650 #715b84 #82dfdb",
+    50,
+    70,
+    "office",
+  ),
+  sample(
+    "University library",
+    "interior",
+    "traditional",
+    "day",
+    "clear",
+    "calm",
+    "street",
+    "#623944 #be944a #a8ca98",
+    25,
+    65,
+    "school",
+  ),
+];
 const scenes = [
   sample(
     "Cebu pier · Dr. Aris",
@@ -186,6 +266,7 @@ const scenes = [
     "tent",
     "fire",
   ),
+  ...examples,
 ];
 const phases: RealmPhase[] = [
   "forming",
@@ -258,40 +339,114 @@ export default function Lab() {
           },
         ];
   const staged = index < 2 || !!item;
-  const base = staged
+  const example = examples.includes(w) && !item;
+  const office = w.setting.includes("office");
+  const indoors = w.biome === "interior";
+  const base = example
     ? cleanStage(
         w,
         {
-          actors: [
-            { id: "you", action: "listen", target: name },
-            ...(!item && (!step ? count >= 1 : true)
-              ? [
-                  {
-                    id: name,
-                    action: "point",
-                    target: "you",
-                    appearance: {
-                      outfit: "#ba684e",
-                      hair: "#534354",
-                      accessory: "glasses",
-                    },
+          actors: office
+            ? [
+                {
+                  id: "you",
+                  action: "sit",
+                  target: "pc",
+                  appearance: {
+                    accessory: "glasses",
+                    style: "hoodie",
+                    hairstyle: "side part",
                   },
-                ]
-              : []),
-          ],
-          props: props.slice(0, step ? 5 : Math.max(0, count - 1)),
-          shot: item ? "wide" : "street",
-          focal: item ? "sample" : "you",
+                },
+              ]
+            : [
+                {
+                  id: "you",
+                  action: "talk",
+                  target: name,
+                  holding: "journal",
+                  mood: "happy",
+                  position: { x: -0.94, z: 0.98 },
+                  appearance: {
+                    style: "blazer",
+                    hairstyle: "curls",
+                    outfit: "#248582",
+                  },
+                },
+                {
+                  id: name,
+                  action: "listen",
+                  target: "you",
+                  mood: "happy",
+                  position: { x: 0.94, z: 0.64 },
+                  appearance: {
+                    style: indoors ? "apron" : "hoodie",
+                    hairstyle: "bun",
+                    outfit: "#b74b37",
+                    accessory: "glasses",
+                  },
+                },
+              ],
+          props: office
+            ? [
+                { id: "desk", noun: "desk" },
+                { id: "pc", noun: "laptop", relation: "on", anchor: "desk" },
+                { id: "cup", noun: "red mug", relation: "on", anchor: "desk" },
+                {
+                  id: "letter",
+                  noun: "contract",
+                  relation: "on",
+                  anchor: "desk",
+                },
+              ]
+            : [
+                {
+                  id: "journal",
+                  noun: "notebook",
+                  relation: "held_by",
+                  anchor: "you",
+                },
+              ],
+          focal: "you",
+          shot: w.shot,
         },
-        {
-          you: player({
-            age: 26,
-            focus: index ? "Music" : "Marine",
-            name: "Ana",
-          }),
-        },
+        {},
+        "You discuss your portfolio.",
       )
-    : undefined;
+    : staged
+      ? cleanStage(
+          w,
+          {
+            actors: [
+              { id: "you", action: "listen", target: name },
+              ...(!item && (!step ? count >= 1 : true)
+                ? [
+                    {
+                      id: name,
+                      action: "point",
+                      target: "you",
+                      appearance: {
+                        outfit: "#ba684e",
+                        hair: "#534354",
+                        accessory: "glasses",
+                      },
+                    },
+                  ]
+                : []),
+            ],
+            props: props.slice(0, step ? 5 : Math.max(0, count - 1)),
+            shot: item ? "wide" : "street",
+            focal: item ? "sample" : "you",
+          },
+          {
+            you: player({
+              age: 26,
+              focus: index ? "Music" : "Marine",
+              name: "Ana",
+            }),
+          },
+        )
+      : undefined;
   const changes: Change[] =
     step === 2
       ? [
@@ -319,6 +474,7 @@ export default function Lab() {
   return (
     <main style={{ position: "fixed", inset: 0, width: "100%", padding: 0 }}>
       <Realm
+        fullViewport
         world={stage?.backdrop ?? world}
         stage={stage}
         base={base}
@@ -332,7 +488,8 @@ export default function Lab() {
           position: "absolute",
           top: 14,
           left: 14,
-          right: "auto",
+          maxWidth: "calc(100% - 28px)",
+          boxSizing: "border-box",
           display: "flex",
           flexWrap: "wrap",
           gap: 14,
