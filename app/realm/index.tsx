@@ -2,6 +2,7 @@
 import { useEffect, useRef } from "react";
 import * as T from "three";
 import type { RealmProps, World } from "../../lib/world";
+import { staging } from "./staging";
 import { compose } from "./art";
 
 const fragmentShader = `
@@ -44,6 +45,11 @@ function start(
   gl: WebGL2RenderingContext,
   read: () => RealmProps,
 ) {
+  const actors = staging(() => {
+    dirty = true;
+  });
+  let stageKey = "",
+    lastProps: RealmProps | undefined;
   const renderer = new T.WebGLRenderer({ canvas, context: gl, alpha: false });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
@@ -143,8 +149,10 @@ function start(
     camera.aspect = width / Math.max(1, height) || 1;
     camera.updateProjectionMatrix();
     const portrait = width <= 720;
-    camera.projectionMatrix.elements[8] = portrait ? 0 : -0.28;
-    camera.projectionMatrix.elements[9] = portrait ? -0.54 : -0.055;
+    camera.projectionMatrix.elements[8] = portrait
+      ? 0
+      : -Math.min(0.56, 530 / width);
+    camera.projectionMatrix.elements[9] = portrait ? -0.57 : -0.055;
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     u.quality.value = ratio;
     const scale = Math.min(
@@ -181,13 +189,19 @@ function start(
       still &&
       elapsed >= duration &&
       key === beat + phase + worldKey &&
-      world === props.world &&
+      lastProps === props &&
       !pointers.size &&
       !dirty
     )
       return;
     dirty = false;
-    const next = props.world === world ? worldKey : JSON.stringify(props.world);
+    const next =
+      lastProps === props
+        ? worldKey
+        : JSON.stringify([props.world, Boolean(props.stage)]);
+    const staged =
+      lastProps === props ? stageKey : (JSON.stringify(props.stage) ?? "");
+    lastProps = props;
     const id = beat + phase + next;
     const changed = key !== id;
     if (changed) {
@@ -211,6 +225,7 @@ function start(
           ? compose(
               props.world,
               world?.biome === props.world.biome ? prior?.scene : undefined,
+              !!props.stage,
             )
           : undefined;
         if (
@@ -237,14 +252,31 @@ function start(
       }
       world = props.world;
     }
+    if (art && props.stage && (changed || stageKey !== staged)) {
+      actors.set(
+        art.scene,
+        props.stage,
+        props.base ?? props.stage,
+        beat,
+        now / 1000,
+      );
+      stageKey = staged;
+    }
     if (!changed) elapsed += delta;
     u.time.value += still ? 0 : dt;
     const t = u.time.value,
       fade = T.MathUtils.smoothstep(elapsed, 0, duration);
-    u.fade.value = fade;
+    u.fade.value =
+      props.stage && phase !== "ending"
+        ? T.MathUtils.smoothstep(elapsed, 0, 0.24)
+        : fade;
     u.end.value = +(phase === "ending");
     u.spectral.value = +(phase === "flash");
-    u.forming.value = world ? (phase === "forming" ? 0.67 : 0) : 1;
+    u.forming.value = world
+      ? phase === "forming" && !props.stage
+        ? 0.67
+        : 0
+      : 1;
     const mood = world?.mood ?? "calm";
     u.energy.value =
       (0.68 + vitals.health * 0.003 + vitals.joy * 0.0015) *
@@ -310,19 +342,58 @@ function start(
         first || still || (changed && phase !== "ending")
           ? 1
           : 1 - Math.exp(-dt * (phase === "flash" ? 14 : ending ? 1.45 : 4));
+      if (props.stage) {
+        const shot = props.stage.shot;
+        const range =
+          { close: 5.55, street: 6.6, wide: 8, aerial: 9 }[shot] *
+          zoom *
+          Math.max(
+            1,
+            (props.stage.actors.length >= 4 ? 1.04 : 0.91) / camera.aspect,
+          ) *
+          (props.stage.actors.length >= 4 ? 1.25 : 1) *
+          (ending ? 1.8 : 1);
+        target
+          .set(
+            Math.sin(orbit) * range,
+            (shot === "aerial" ? 8 : shot === "wide" ? 3.65 : 2.44) +
+              pitch * range,
+            Math.cos(orbit) * range,
+          )
+          .add(actors.focus);
+        target.y -= 1;
+        actors.update(t, now / 1000, still);
+      }
       camera.position.lerp(target, speed);
-      aim.lerp(target.set(0, (tall ? 2.9 : 1.45) * size, -1), speed);
+      aim.lerp(
+        props.stage
+          ? actors.focus
+          : target.set(0, (tall ? 2.9 : 1.45) * size, -1),
+        speed,
+      );
       camera.lookAt(aim);
       art.scene.children.forEach((m) => {
         if (m.userData.growth)
           m.scale.y = T.MathUtils.lerp(m.userData.growth, 1, fade);
       });
       art.update(t, still ? 0 : dt, ratio, still ? 1 : fade);
+      if (props.stage)
+        actors.project(camera, canvas.clientWidth, canvas.clientHeight);
       renderer.render(art.scene, camera);
     } else renderer.clear();
     renderer.setRenderTarget(null);
     renderer.render(quad, screen);
 
+    if (
+      props.stage &&
+      actors.group.children.some(
+        (child) => child.visible && child.scale.y > 0.1,
+      ) &&
+      canvas.dataset.visibleYear !== String(year)
+    ) {
+      canvas.dataset.visibleYear = String(year);
+      performance.mark("realm-visible-" + year);
+    }
     first = false;
     total += delta;
     frames++;
@@ -346,6 +417,7 @@ function start(
     renderer.setAnimationLoop(null);
     observer.disconnect();
     signal.abort();
+    actors.dispose();
     art?.dispose();
     quad.geometry.dispose();
     quad.material.dispose();

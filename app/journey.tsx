@@ -12,6 +12,8 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowUp, RotateCcw } from "lucide-react";
 import {
   YEARS,
+  finished,
+  choiceSchema,
   START_YEAR,
   apply,
   chosen,
@@ -27,7 +29,11 @@ import {
   type Moment,
   type Run,
 } from "../lib/journey";
-import type { RealmPhase, World } from "../lib/world";
+import type { RealmPhase } from "../lib/world";
+import { director, stream, type Scene } from "./director";
+import { applyChanges, lightStage, remember, type Stage } from "../lib/stage";
+import { Archive, library } from "./archive";
+import { decode } from "../lib/library";
 import Timeline from "./timeline";
 import "./journey.css";
 
@@ -43,31 +49,33 @@ const hints = [
 ];
 const reasons: Record<number, string> = {
   400: "That couldn't be read. Try rephrasing.",
-  403: "Gemini isn't available. Check GOOGLE_GENERATIVE_AI_API_KEY and GEMINI_MODEL, and run in development.",
+  403: "Gemini isn't available. Check GOOGLE_GENERATIVE_AI_API_KEY and GEMINI_MODEL.",
   429: "Today's Gemini request limit was reached. It resets at midnight UTC.",
   502: "The story came back incomplete. Try again.",
   504: "The story took too long. Try again.",
 };
 
-type Opening = { profile: Run["profile"]; moment: Moment };
+type Opening = {
+  sources?: string[];
+  recalled?: boolean;
+  profile: Run["profile"];
+  moment: Moment;
+};
 type TurnResult = { via: Choice | null; next: Moment | null };
 async function post<T>(
   payload: object,
   signal: AbortSignal,
+  partial: (data: unknown) => void,
   retry = true,
 ): Promise<T> {
-  const res = await fetch("/api/journey", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]),
-  });
-  if (res.status === 502 && retry) return post<T>(payload, signal, false);
-  if (!res.ok)
+  try {
+    return await stream<T>(payload, signal, partial);
+  } catch (code) {
+    if (code === 502 && retry) return post<T>(payload, signal, partial, false);
     throw Error(
-      reasons[res.status] ?? "The story couldn't continue. Try again.",
+      reasons[Number(code)] ?? "The story couldn't continue. Try again.",
     );
-  return res.json();
+  }
 }
 const message = (e: unknown) =>
   e instanceof Error && e.name === "Error"
@@ -167,14 +175,130 @@ function Delta({
   );
 }
 
-export default function Journey({ ai }: { ai: boolean }) {
+export default function Journey({
+  ai,
+  account,
+  replay,
+  grounding = false,
+  memory = false,
+  storage = false,
+}: {
+  ai: boolean;
+  account?: React.ReactNode;
+  replay?: Run;
+  grounding?: boolean;
+  memory?: boolean;
+  storage?: boolean;
+}) {
   const reduced = useReducedMotion() ?? false;
   const [prompt, setPrompt] = useState("");
   const [hint, setHint] = useState(0);
-  const [run, setRun] = useState<Run>();
-  const [view, setView] = useState<View>({ kind: "landing" });
+  const [run, setRun] = useState<Run | undefined>(replay);
+  const [view, setView] = useState<View>({
+    kind: replay ? "ending" : "landing",
+  });
   const [error, setError] = useState("");
-  const [preview, setPreview] = useState<World>();
+  const [scenes, setScenes] = useState<Record<number, Scene>>({});
+  const [ground, setGround] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [saveError, setSaveError] = useState(false);
+  const [latest, setLatest] = useState<{
+    snapshot: string;
+    runId: string;
+  } | null>(null);
+  const runId = useRef("");
+  const lastWrite = useRef("");
+  const queue = useRef(Promise.resolve());
+  useEffect(() => {
+    if (replay) return;
+    if (account) {
+      try {
+        const pending = sessionStorage.getItem("branch.signin");
+        if (pending) {
+          const row = JSON.parse(pending);
+          decode(row.snapshot);
+          setLatest(row);
+          sessionStorage.removeItem("branch.signin");
+          runId.current = row.runId;
+        }
+      } catch {
+        /* Storage is optional. */
+      }
+    }
+    if (!storage) return;
+    let live = true;
+    const load = window.setTimeout(
+      () =>
+        void library<typeof latest>({ op: "latest" })
+          .then((row) => {
+            if (live && row && !runId.current) {
+              decode(row.snapshot);
+              setLatest(row);
+            }
+          })
+          .catch(() => {}),
+      0,
+    );
+    return () => {
+      clearTimeout(load);
+      live = false;
+    };
+  }, [storage, replay]);
+  function resume(row: NonNullable<typeof latest>) {
+    const restored = decode(row.snapshot);
+    const last = restored.turns.at(-1)!;
+    runId.current = row.runId;
+    const controller = new AbortController();
+    requests.current = controller;
+    setRun(restored);
+    setError("");
+    if (finished(restored)) setView({ kind: "ending" });
+    else if (chosen(last)) {
+      const retry = async () => {
+        const direct = director(
+          restored.turns.length + 1,
+          restored.cast,
+          restored.profile,
+          last.stage?.props.find((p) => p.id === last.stage?.token),
+          controller.signal,
+          publish(restored.turns.length + 1, controller.signal),
+        );
+        const result = await post<TurnResult>(
+          {
+            kind: "turn",
+            context: contextFor(restored),
+            action: last.pick ?? "resolved",
+            resolved: true,
+          },
+          controller.signal,
+          direct,
+        );
+        return cleanMoment(result.next!, restored.turns);
+      };
+      next.current = { promise: retry(), retry };
+      next.current.promise.catch(() => {});
+      setView({ kind: "outcome" });
+    } else setView({ kind: "idle" });
+  }
+  const publish = (year: number, signal: AbortSignal) => (scene: Scene) => {
+    if (!signal.aborted)
+      setScenes((previous) => ({ ...previous, [year]: scene }));
+  };
+  const [preview, setPreview] = useState<Stage>();
+  function returnToTree() {
+    setPreview(undefined);
+    requestAnimationFrame(() =>
+      document.querySelector<SVGGElement>(".node.on")?.focus(),
+    );
+  }
+  useEffect(() => {
+    if (!preview) return;
+    function close(e: globalThis.KeyboardEvent) {
+      if (e.key === "Escape") returnToTree();
+    }
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [preview]);
   const [custom, setCustom] = useState("");
   const [pendingNext, setPendingNext] = useState(false);
   const busy = useRef(false);
@@ -214,15 +338,31 @@ export default function Journey({ ai }: { ai: boolean }) {
     void guard(async (live) => {
       setView({ kind: "forming", note: "Imagining your world…" });
       try {
+        requests.current?.abort();
         requests.current = new AbortController();
+        setScenes({});
+        runId.current = crypto.randomUUID();
+        const signal = requests.current.signal;
+        const direct = director(
+          1,
+          {},
+          undefined,
+          undefined,
+          signal,
+          publish(1, signal),
+        );
         const data = await post<Opening>(
-          { kind: "open", prompt: text },
-          requests.current.signal,
+          { kind: "open", prompt: text, ground },
+          signal,
+          direct,
         );
         if (!live()) return;
-        setRun(
-          start(text, cleanProfile(data.profile), cleanMoment(data.moment)),
-        );
+        direct({ ...data.moment, profile: data.profile });
+        setRun({
+          ...start(text, cleanProfile(data.profile), cleanMoment(data.moment)),
+          sources: data.sources,
+          recalled: data.recalled,
+        });
         setView({ kind: "idle" });
       } catch (e) {
         if (!live()) return;
@@ -235,7 +375,15 @@ export default function Journey({ ai }: { ai: boolean }) {
   function play(action: number | string) {
     if (!run) return;
     void guard(async (live) => {
-      const base = run;
+      const snapshot = activeStage!;
+      const base = {
+        ...run,
+        cast: remember(run.cast, snapshot),
+        turns: run.turns.map((t, i) =>
+          i === run.turns.length - 1 ? { ...t, stage: snapshot } : t,
+        ),
+      };
+      setRun(base);
       const year = base.turns.length;
       const last = year >= YEARS;
       const turn = base.turns[year - 1];
@@ -246,7 +394,62 @@ export default function Journey({ ai }: { ai: boolean }) {
         action,
       };
       const signal = requests.current!.signal;
-      const call = isCustom || !last ? post<TurnResult>(payload, signal) : null;
+      const resolve = (choice?: Choice) =>
+        choice ? applyChanges(snapshot, choice.changes, base.cast) : snapshot;
+      setDraft("");
+      // Once Gemini starts the next moment, via is closed. Validate and
+      // present it while the remaining choices are still in flight.
+      let reveal: (choice: Choice) => void;
+      const early = new Promise<Choice>((resolve) => {
+        reveal = resolve;
+      });
+      const fetchTurn = (committed?: Run) => {
+        let direct: ReturnType<typeof director> | undefined;
+        function partial(value: unknown) {
+          const via = (value as { via?: Choice }).via;
+          if (isCustom && live() && via?.outcome) setDraft(via.outcome);
+          if (last || !(value as { story?: string }).story) return;
+          if (
+            isCustom &&
+            via &&
+            !committed &&
+            choiceSchema.safeParse(via).success
+          )
+            reveal(via);
+          if (!direct) {
+            const visible = resolve(
+              isCustom
+                ? committed
+                  ? chosen(committed.turns.at(-1)!)
+                  : via?.changes
+                    ? via
+                    : undefined
+                : turn.moment.choices[action as number],
+            );
+            direct = director(
+              year + 1,
+              remember(base.cast, visible),
+              base.profile,
+              visible.props.find((p) => p.id === visible.token),
+              signal,
+              publish(year + 1, signal),
+            );
+          }
+          direct(value);
+        }
+        return post<TurnResult>(
+          committed
+            ? { ...payload, resolved: true, context: contextFor(committed) }
+            : payload,
+          signal,
+          partial,
+          !isCustom,
+        ).then((data) => {
+          if (data.next) partial({ ...data.next, via: data.via });
+          return data;
+        });
+      };
+      const call = isCustom || !last ? fetchTurn() : null;
       call?.catch(() => {});
       setCustom("");
       const alts = isCustom
@@ -254,24 +457,31 @@ export default function Journey({ ai }: { ai: boolean }) {
         : turn.moment.choices.filter((_, i) => i !== action);
       for (const [index, choice] of alts.entries()) {
         setView({ kind: "flash", choice, index, total: alts.length });
-        await wait(reduced ? 1100 : 1900);
+        await wait(reduced ? 850 : isCustom ? 1250 : 1650);
         if (!live()) return;
       }
       try {
         let via: Choice | undefined;
         if (isCustom) {
           setView({ kind: "forming", note: `Year ${year} unfolds…` });
-          via = cleanChoice((await call!).via!);
+          via = cleanChoice(
+            await Promise.race([early, call!.then((r) => r.via!)]),
+            turn.moment.world,
+          );
           if (!live()) return;
         }
         const turns = base.turns.map((t, i) =>
           i === year - 1
             ? isCustom
-              ? { ...t, custom: via }
-              : { ...t, pick: action as number }
+              ? { ...t, stage: snapshot, custom: via }
+              : { ...t, stage: snapshot, pick: action as number }
             : t,
         );
-        const updated = { ...base, turns };
+        const updated = {
+          ...base,
+          cast: remember(base.cast, resolve(chosen(turns[year - 1]))),
+          turns,
+        };
         setRun(updated);
         setView({ kind: "outcome" });
         if (last) {
@@ -282,7 +492,7 @@ export default function Journey({ ai }: { ai: boolean }) {
           p.then((r) => cleanMoment(r.next!, turns));
         next.current = {
           promise: toMoment(call!),
-          retry: () => toMoment(post<TurnResult>(payload, signal)),
+          retry: () => toMoment(fetchTurn(updated)),
         };
         next.current.promise.catch(() => {});
         setPendingNext(true);
@@ -353,9 +563,13 @@ export default function Journey({ ai }: { ai: boolean }) {
     busy.current = false;
     next.current = null;
     setPendingNext(false);
+    setScenes({});
     setPreview(undefined);
     setRun(undefined);
     setPrompt("");
+    setGround(false);
+    setDraft("");
+    setSaveError(false);
     setError("");
     setCustom("");
     setView({ kind: "landing" });
@@ -364,22 +578,62 @@ export default function Journey({ ai }: { ai: boolean }) {
   const turn = run?.turns.at(-1);
   const year = run?.turns.length ?? 1;
   const pick = turn && chosen(turn);
-  let world: World | null = null,
-    phase: RealmPhase = "forming";
-  if (run && turn) {
-    if (view.kind === "idle") {
-      world = turn.moment.world;
-      phase = "idle";
-    } else if (view.kind === "flash") {
-      world = view.choice.world;
-      phase = "flash";
-    } else if (view.kind === "outcome" || view.kind === "ending") {
-      world = pick?.world ?? turn.moment.world;
-      phase = view.kind;
-    } else {
-      world = pick?.world ?? turn.moment.world;
-    }
-  }
+  const activeStage =
+    turn?.stage ??
+    scenes[year]?.stage ??
+    (turn && run
+      ? lightStage(turn.moment.world, run.cast, {
+          id: "token",
+          noun: turn.moment.token,
+          relation: "held_by",
+        })
+      : undefined);
+  useEffect(() => {
+    if (
+      replay ||
+      !storage ||
+      !run ||
+      !(
+        view.kind === "idle" ||
+        view.kind === "outcome" ||
+        view.kind === "ending"
+      )
+    )
+      return;
+    const stage = activeStage;
+    if (!stage) return;
+    const row = {
+      runId: runId.current,
+      snapshot: JSON.stringify({
+        ...run,
+        turns: run.turns.map((t, i) =>
+          i === run.turns.length - 1 ? { ...t, stage } : t,
+        ),
+      }),
+    };
+    if (lastWrite.current === row.snapshot) return;
+    lastWrite.current = row.snapshot;
+    setLatest(row);
+    queue.current = queue.current.then(async () => {
+      try {
+        await library({ op: "save", ...row });
+        setSaveError(false);
+      } catch {
+        lastWrite.current = "";
+        setSaveError(true);
+      }
+    });
+  }, [run, storage, replay, view.kind, Boolean(scenes[year]?.complete)]);
+  const forming = scenes[run && pick ? year + 1 : year];
+  const phase: RealmPhase = view.kind === "landing" ? "forming" : view.kind;
+  const choice = view.kind === "flash" ? view.choice : pick;
+  const base =
+    phase === "forming" && forming?.stage ? forming.stage : activeStage;
+  const stage =
+    base && choice && phase !== "forming"
+      ? applyChanges(base, choice.changes, run?.cast)
+      : base;
+  const world = stage?.backdrop ?? null;
   const beat =
     view.kind === "flash"
       ? `${year}-flash-${view.index}`
@@ -395,7 +649,12 @@ export default function Journey({ ai }: { ai: boolean }) {
   };
 
   return (
-    <div className={`journey ${view.kind}`}>
+    <div
+      data-stage={
+        scenes[year]?.complete ? "complete" : stage ? "assembling" : "waiting"
+      }
+      className={`journey ${view.kind}`}
+    >
       {view.kind !== "landing" && (
         <motion.div
           className="realm"
@@ -404,8 +663,10 @@ export default function Journey({ ai }: { ai: boolean }) {
           transition={{ duration: reduced ? 0.2 : 1.6 }}
         >
           <Realm
-            world={preview ?? world}
-            phase={phase}
+            world={preview?.backdrop ?? world}
+            base={preview ?? base}
+            stage={preview ?? stage}
+            phase={preview ? "idle" : phase}
             vitals={
               run ? vitals(run) : { health: 70, joy: 60, skill: 30, wealth: 50 }
             }
@@ -420,6 +681,35 @@ export default function Journey({ ai }: { ai: boolean }) {
         </button>
       )}
 
+      {run && !replay && (
+        <div
+          className="corner"
+          onSubmitCapture={(e) => {
+            if (
+              !(e.target as HTMLFormElement).hasAttribute("data-signin") ||
+              !activeStage
+            )
+              return;
+            try {
+              const snapshot = JSON.stringify({
+                ...run,
+                turns: run.turns.map((t, i) =>
+                  i === year - 1 ? { ...t, stage: activeStage } : t,
+                ),
+              });
+              sessionStorage.setItem(
+                "branch.signin",
+                JSON.stringify({ snapshot, runId: runId.current }),
+              );
+            } catch {
+              /* Continue to AuthKit even if storage is disabled. */
+            }
+          }}
+        >
+          {saveError && <span role="status">Autosave unavailable</span>}
+          {account}
+        </div>
+      )}
       <AnimatePresence initial={false} mode="sync">
         {view.kind === "landing" && (
           <motion.div
@@ -442,10 +732,25 @@ export default function Journey({ ai }: { ai: boolean }) {
               disabled={!ai}
               autoFocus
             />
+            {grounding && prompt.trim() && (
+              <label className="note">
+                <input
+                  type="checkbox"
+                  checked={ground}
+                  onChange={(e) => setGround(e.target.checked)}
+                />{" "}
+                Look up real costs and places · Sends this premise to Firecrawl
+              </label>
+            )}
+            {latest && (
+              <button className="resume" onClick={() => resume(latest)}>
+                Continue your last life
+              </button>
+            )}
             {!ai && (
               <p className="note">
                 Branch needs Gemini. Set GOOGLE_GENERATIVE_AI_API_KEY and
-                GEMINI_MODEL, then run the development server.
+                GEMINI_MODEL.
               </p>
             )}
             {error && (
@@ -456,15 +761,22 @@ export default function Journey({ ai }: { ai: boolean }) {
           </motion.div>
         )}
 
-        {view.kind === "forming" && (
-          <motion.p
-            key={"forming" + view.note}
-            className="forming-note"
-            role="status"
-            {...fade}
-          >
-            {view.note}
-          </motion.p>
+        {view.kind === "forming" && forming?.reading.story && (!run || pick) ? (
+          <div className="beat" role="status">
+            <h2>{forming.reading.title}</h2>
+            <p className="story">{forming.reading.story}</p>
+          </div>
+        ) : (
+          view.kind === "forming" && (
+            <motion.p
+              key={"forming" + view.note}
+              className="forming-note"
+              role="status"
+              {...fade}
+            >
+              {draft && !pick ? draft : view.note}
+            </motion.p>
+          )
         )}
 
         {run && turn && view.kind === "idle" && (
@@ -487,6 +799,11 @@ export default function Journey({ ai }: { ai: boolean }) {
             <p className="story" aria-live="polite">
               {turn.moment.story}
             </p>
+            {year === 1 && run.recalled && (
+              <p className="note">
+                An echo of a past life shaped this opening.
+              </p>
+            )}
             <div className="choices">
               {turn.moment.choices.map((c, i) => (
                 <button
@@ -583,7 +900,7 @@ export default function Journey({ ai }: { ai: boolean }) {
         {run && view.kind === "ending" && (
           <motion.div
             key="ending"
-            className="ending-view"
+            className={preview ? "ending-view inspecting" : "ending-view"}
             tabIndex={-1}
             ref={focusHeading}
             aria-label="Your timeline"
@@ -602,9 +919,30 @@ export default function Journey({ ai }: { ai: boolean }) {
                 chosen(run.turns[YEARS - 1])!,
               )}
             />
-            <button className="continue" onClick={restart}>
-              Begin another life
-            </button>
+            {preview && (
+              <button
+                className="continue back"
+                ref={focusHeading}
+                onClick={returnToTree}
+              >
+                Back to timeline
+              </button>
+            )}
+            <Archive
+              run={run}
+              replay={!!replay}
+              storage={storage}
+              memory={memory}
+            />
+            {replay ? (
+              <a className="continue" href="/">
+                Begin your own life
+              </a>
+            ) : (
+              <button className="continue" onClick={restart}>
+                Begin another life
+              </button>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

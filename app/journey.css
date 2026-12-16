@@ -679,3 +679,91 @@
     letter-spacing: 0;
   }
 }
+.journey .resume,
+.corner,
+.archive {
+  font-size: 13px;
+  color: var(--dim);
+}
+.journey .resume:hover,
+.archive button,
+.archive a,
+.corner button {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.corner {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  z-index: 4;
+}
+.corner:not(:empty),
+.archive {
+  background: var(--glass);
+  border-radius: 16px;
+  padding: 10px 16px;
+}
+.archive {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  max-width: min(100%, 760px);
+  overflow-wrap: anywhere;
+}
+.archive summary {
+  cursor: pointer;
+  color: var(--fg);
+}
+.archive details[open] {
+  text-align: center;
+  max-width: 460px;
+}
+.archive p {
+  margin: 8px 0;
+}
+.journey .forming-note {
+  max-width: min(92vw, 580px);
+  text-align: center;
+  white-space: normal;
+}
+.journey .ending-view {
+  padding-block: 24px;
+  gap: 12px;
+}
+.journey .ending-view.inspecting {
+  justify-content: flex-end;
+  align-items: flex-start;
+  background: none;
+  pointer-events: none;
+}
+.inspecting .timeline {
+  width: min(500px, 100%);
+  background: var(--glass);
+  pointer-events: auto;
+}
+.inspecting
+  :is(.timeline-head, .tree, .legend, .archive, .continue:not(.back)) {
+  display: none;
+}
+.inspecting .focus {
+  border: 0;
+  padding: 0;
+  min-height: auto;
+}
+.inspecting .back {
+  pointer-events: auto;
+}
+@media (max-width: 720px) {
+  .journey .ending-view.inspecting {
+    padding-bottom: 14px;
+  }
+  .journey .ending-view:not(.inspecting) {
+    padding-top: 54px;
+  }
+}

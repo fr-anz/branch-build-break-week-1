@@ -1,3 +1,11 @@
+import {
+  directions,
+  changeSchema,
+  shift,
+  player,
+  type Cast,
+  type Stage,
+} from "./stage";
 import { z } from "zod";
 import { cleanWorld, worldSchema, type Vitals } from "./world";
 
@@ -21,14 +29,17 @@ export const choiceSchema = z.object({
   health: delta,
   joy: delta,
   skill: delta,
-  world: worldSchema.describe(
-    "Where the player is and what the world looks like at the END of this year if chosen",
-  ),
+  changes: z
+    .array(changeSchema)
+    .describe("2-3 compact visible changes, omit unused fields"),
 });
 export const momentSchema = z.object({
   title: text(60),
   story: text(420).describe(
     "Max 420 characters. Second person, present tense, vivid. Ends on a hard decision",
+  ),
+  token: text(40).describe(
+    "Persistent small physical keepsake noun, unchanged across years",
   ),
   world: worldSchema.describe("Where this decision happens right now"),
   choices: z.array(choiceSchema).min(3).describe("Exactly 3 distinct choices"),
@@ -67,8 +78,12 @@ export const turnSchema = z.object({
     .describe("The next year's moment. Null only when the run is over"),
 });
 
-export type Choice = z.infer<typeof choiceSchema>;
-export type Moment = z.infer<typeof momentSchema>;
+export type Choice = z.infer<typeof choiceSchema> & {
+  world: import("./world").World;
+};
+export type Moment = Omit<z.infer<typeof momentSchema>, "choices"> & {
+  choices: Choice[];
+};
 export type Profile = z.infer<typeof profileSchema>;
 export type Stats = {
   cash: number;
@@ -77,12 +92,20 @@ export type Stats = {
   skill: number;
 };
 export type Turn = {
+  stage?: Stage;
   moment: Moment;
   stats: Stats;
   pick?: number;
   custom?: Choice;
 };
-export type Run = { prompt: string; profile: Profile; turns: Turn[] };
+export type Run = {
+  sources?: string[];
+  recalled?: boolean;
+  cast: Cast;
+  prompt: string;
+  profile: Profile;
+  turns: Turn[];
+};
 
 const cut = (s: string, n: number) => {
   s = s.trim();
@@ -94,7 +117,11 @@ const num = (n: number) => (Number.isFinite(n) ? Math.round(n) : 0);
 const clamp = (n: number) => Math.max(0, Math.min(100, num(n)));
 const bound = (n: number) => Math.max(-30, Math.min(30, num(n)));
 
-export function cleanChoice(c: Choice): Choice {
+export function cleanChoice(
+  c: z.infer<typeof choiceSchema> & Partial<Pick<Choice, "world">>,
+  base?: import("./world").World,
+): Choice {
+  const changes = directions(c.changes ?? [], c.outcome);
   return {
     ...c,
     label: cut(c.label, 90),
@@ -103,10 +130,14 @@ export function cleanChoice(c: Choice): Choice {
     health: bound(c.health),
     joy: bound(c.joy),
     skill: bound(c.skill),
-    world: cleanWorld(c.world),
+    changes,
+    world: cleanWorld(c.world ?? shift(base!, changes)),
   };
 }
-export function cleanMoment(m: Moment, history: Turn[] = []): Moment {
+export function cleanMoment(
+  m: z.infer<typeof momentSchema>,
+  history: Turn[] = [],
+): Moment {
   const converges = m.converges
     .filter(({ year, choice }, i, all) => {
       if (
@@ -122,10 +153,11 @@ export function cleanMoment(m: Moment, history: Turn[] = []): Moment {
     })
     .slice(0, 3);
   return {
+    token: cut(m.token || "Notebook", 40),
     title: cut(m.title, 60),
     story: cut(m.story, 420),
     world: cleanWorld(m.world),
-    choices: m.choices.slice(0, 3).map(cleanChoice),
+    choices: m.choices.slice(0, 3).map((c) => cleanChoice(c, m.world)),
     converges,
   };
 }
@@ -144,6 +176,7 @@ export function start(prompt: string, profile: Profile, moment: Moment): Run {
   return {
     prompt,
     profile,
+    cast: { you: player(profile) },
     turns: [
       {
         moment,
@@ -198,6 +231,7 @@ export function contextFor(run: Run, action?: number | string) {
   );
   return {
     prompt: run.prompt,
+    token: run.turns[0].moment.token,
     profile: run.profile,
     stats: current({ ...run, turns }),
     history: turns.map((t, i) => ({
@@ -224,13 +258,13 @@ export function contextFor(run: Run, action?: number | string) {
 
 export function money(run: Run, n: number) {
   try {
-    return new Intl.NumberFormat(undefined, {
+    return new Intl.NumberFormat("en-US", {
       style: "currency",
       currency: run.profile.currency,
       maximumFractionDigits: 0,
       notation: Math.abs(n) >= 1e7 ? "compact" : "standard",
     }).format(n);
   } catch {
-    return `${run.profile.currency} ${Math.round(n).toLocaleString()}`;
+    return `${run.profile.currency} ${Math.round(n).toLocaleString("en-US")}`;
   }
 }

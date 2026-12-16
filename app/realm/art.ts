@@ -11,7 +11,7 @@ export function random(key: string) {
 export const mix = (a: string, b: string, t: number) =>
   "#" + new T.Color(a).lerp(new T.Color(b), t).getHexString();
 const tau = Math.PI * 2;
-export function compose(w: World, previous?: T.Scene) {
+export function compose(w: World, previous?: T.Scene, staged = false) {
   const scene = new T.Scene(),
     r = random(w.setting),
     [base, second, accent] = w.palette;
@@ -589,16 +589,29 @@ export function compose(w: World, previous?: T.Scene) {
         }
       }
   }
-  if (b === "coast") {
+  if (b === "coast" && /shore|beach|shack|hut|sand/i.test(w.setting)) {
+    box(0, -0.13, 1, 14, 0.44, 11, "#c09b6c");
+    for (let i = 0; i < 24; i++)
+      add(
+        "ball",
+        r() * 13 - 6.5,
+        0.1,
+        -4 + r(),
+        0.2 + r(),
+        0.15 + r() * 0.35,
+        0.55,
+        steel,
+      );
+  } else if (b === "coast") {
     // A timber pier gives the cast a foothold above the reflections.
     for (let i = -19; i <= 19; i++)
       box(
         i * 0.28,
         0.032,
-        3.15,
+        staged ? 0 : 3.15,
         0.267,
         0.115,
-        2.3,
+        staged ? 8.3 : 2.3,
         mix("#77472e", "#c99062", r() * 0.75),
       );
     for (const x of [-5, -3, 3, 5])
@@ -607,6 +620,25 @@ export function compose(w: World, previous?: T.Scene) {
         add("tube", x, 0.54, z, 0.2, 0.064, 0.2, light);
       }
     for (const x of [-3.7, 3.7]) box(x, 0.08, -0.25, 2.3, 0.17, 5, steel);
+  }
+  if (staged && /shack|hut|cabin/i.test(w.setting) && !room) {
+    for (let i = 0; i < 17; i++)
+      if (i < 6 || i > 10)
+        box(
+          -2 + i * 0.25,
+          1.35,
+          -3.5,
+          0.238,
+          2.65 + r() * 0.12,
+          0.15,
+          mix("#674431", "#c48b59", r()),
+        );
+    for (const side of [-1, 1]) {
+      box(side * 2, 1.4, -4.4, 0.16, 2.75, 2, "#74442e");
+      box(side * 1.08, 3.12, -4.25, 2.48, 0.16, 2.8, "#874938", -side * 0.31);
+    }
+    box(0, 1.35, -5.3, 4, 2.7, 0.1, "#302329");
+    box(0, 2.56, -3.4, 4.3, 0.24, 0.22, "#492919");
   }
   function person(color: string, mood: string, identity = color) {
     const up = mood === "excited" || mood === "happy";
@@ -685,7 +717,7 @@ export function compose(w: World, previous?: T.Scene) {
       box(0, 1.18, -0.2, 0.39, 0.57, 0.23, light);
     }
   }
-  w.landmarks.forEach(({ kind: k, scale, label }, i) => {
+  (staged ? [] : w.landmarks).forEach(({ kind: k, scale, label }, i) => {
     group = "focus" + i + k;
     place(
       [0, -6, 6, -10, 10, 0][i] * Math.max(1, w.landmarks[0].scale * 0.8),
@@ -1037,7 +1069,7 @@ export function compose(w: World, previous?: T.Scene) {
         );
     }
   });
-  w.characters.forEach(({ name, role, mood }, i) => {
+  (staged ? [] : w.characters).forEach(({ name, role, mood }, i) => {
     group = "actor" + i;
     place(
       (i % 2 ? 1 : -1) * (1.6 + i * 0.5),

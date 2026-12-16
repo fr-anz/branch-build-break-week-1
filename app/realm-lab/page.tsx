@@ -1,5 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
+import { cleanStage, applyChanges, player, type Change } from "../../lib/stage";
+import { catalogue } from "../../lib/catalog";
 import Realm from "../realm";
 import type { World, RealmPhase } from "../../lib/world";
 
@@ -39,6 +41,32 @@ function sample(
   };
 }
 const scenes = [
+  sample(
+    "Cebu pier · Dr. Aris",
+    "coast",
+    "industrial",
+    "dusk",
+    "clear",
+    "hopeful",
+    "street",
+    "#243954 #e58669 #f1bd73",
+    45,
+    48,
+    "boat",
+  ),
+  sample(
+    "Recording studio · Emi",
+    "interior",
+    "modern",
+    "day",
+    "clear",
+    "calm",
+    "street",
+    "#263650 #715b84 #82dfdb",
+    30,
+    60,
+    "studio",
+  ),
   sample(
     "Ares colony",
     "space",
@@ -168,6 +196,8 @@ const phases: RealmPhase[] = [
   "ending",
 ];
 export default function Lab() {
+  const [item, browse] = useState("");
+  const [count, assemble] = useState(0);
   const [index, select] = useState(0),
     [step, set] = useState(1),
     [play, run] = useState(false);
@@ -179,6 +209,12 @@ export default function Lab() {
     }, [2200, 3600, 1600, 1600, 3500, 3000][step]);
     return () => clearTimeout(timer);
   }, [step, play]);
+  useEffect(() => {
+    if (step !== 0) return;
+    assemble(0);
+    const id = setInterval(() => assemble((n) => Math.min(5, n + 1)), 380);
+    return () => clearInterval(id);
+  }, [step, index]);
   const w = scenes[index],
     world =
       step === 0
@@ -192,14 +228,121 @@ export default function Lab() {
                 density: Math.min(100, w.density + 17),
               }
             : w;
+  const name = index ? "Emi" : "Dr. Aris";
+  const props = item
+    ? [{ id: "sample", noun: item, catalog: item, relation: "right_of" }]
+    : index
+      ? [
+          {
+            id: "instrument",
+            noun: "Guitar",
+            relation: "behind",
+            color: "#ca5a39",
+          },
+          { id: "desk", noun: "Desk", relation: "right_of", anchor: name },
+          { id: "mac", noun: "Laptop", relation: "on", anchor: "desk" },
+        ]
+      : [
+          { id: "ride", noun: "Black SUV", relation: "behind", anchor: name },
+          {
+            id: "reef",
+            noun: "Coral cluster",
+            relation: "left_of",
+            color: "#e56951",
+          },
+          {
+            id: "vessel",
+            noun: "Fishing boat",
+            relation: "far_background",
+            anchor: "reef",
+          },
+        ];
+  const staged = index < 2 || !!item;
+  const base = staged
+    ? cleanStage(
+        w,
+        {
+          actors: [
+            { id: "you", action: "listen", target: name },
+            ...(!item && (!step ? count >= 1 : true)
+              ? [
+                  {
+                    id: name,
+                    action: "point",
+                    target: "you",
+                    appearance: {
+                      outfit: "#ba684e",
+                      hair: "#534354",
+                      accessory: "glasses",
+                    },
+                  },
+                ]
+              : []),
+          ],
+          props: [
+            {
+              id: "token",
+              noun: index ? "Contract" : "Notebook",
+              relation: "held_by",
+              anchor: "you",
+            },
+            ...props.slice(0, step ? 5 : Math.max(0, count - 1)),
+          ],
+          token: "token",
+          shot: item ? "wide" : "street",
+          focal: item ? "sample" : "you",
+        },
+        {
+          you: player({
+            age: 26,
+            focus: index ? "Music" : "Marine",
+            name: "Ana",
+          }),
+        },
+      )
+    : undefined;
+  const changes: Change[] =
+    step === 2
+      ? [
+          { op: "remove", id: index ? "instrument" : "ride" },
+          { op: "actor", id: name, action: "walk_away", target: "you" },
+        ]
+      : step === 3
+        ? [
+            { op: "actor", id: "you", action: "slump" },
+            { op: "backdrop", weather: "rain", time: "night" },
+            { op: "add", id: "bills", noun: "Bills", relation: "near" },
+          ]
+        : [
+            { op: "actor", id: "you", action: "celebrate" },
+            { op: "actor", id: name, action: "give", target: "you" },
+            {
+              op: "transform",
+              id: "token",
+              color: "#eab850",
+              state: "Signed",
+              anchor: name,
+              relation: "held_by",
+            },
+            {
+              op: "add",
+              id: "award",
+              noun: "Trophy",
+              relation: "in_front_of",
+              anchor: name,
+            },
+          ];
+  const stage = base && step >= 2 ? applyChanges(base, changes) : base;
   return (
     <main style={{ position: "fixed", inset: 0, width: "100%", padding: 0 }}>
       <Realm
-        world={world}
+        world={stage?.backdrop ?? world}
+        stage={stage}
+        base={base}
         phase={phases[step]}
         vitals={{ health: 85, joy: 81, wealth: 52, skill: 73 }}
         year={step === 5 ? 7 : 1}
-        beat={index + "-" + step}
+        beat={index + "-" + step + item}
       />
       <div
         style={{
@@ -224,6 +367,7 @@ export default function Lab() {
           value={index}
           onChange={(e) => {
             select(+e.target.value);
+            browse("");
             set(1);
             run(false);
           }}
@@ -246,6 +390,20 @@ export default function Lab() {
             <option key={i} value={i}>
               {s} {s === "flash" ? i - 1 : ""}
             </option>
+          ))}
+        </select>
+        <select
+          aria-label="Catalogue"
+          value={item}
+          onChange={(e) => {
+            browse(e.target.value);
+            set(1);
+            run(false);
+          }}
+        >
+          <option value="">Scene props</option>
+          {Object.keys(catalogue).map((id) => (
+            <option key={id}>{id}</option>
           ))}
         </select>
         <button

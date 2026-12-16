@@ -16,24 +16,24 @@ const hex = /^#[0-9a-f]{6}$/i;
 
 export const worldSchema = z.object({
   setting: z.string().describe("Max 80 characters. Concrete place, e.g. 'Rain-soaked rooftop startup loft in Makati'"),
-  biome: z.enum(biomes),
-  architecture: z.enum(architectures),
-  time: z.enum(times),
-  weather: z.enum(weathers),
-  mood: z.enum(moods),
+  biome: z.enum(biomes).catch("city"),
+  architecture: z.enum(architectures).catch("modern"),
+  time: z.enum(times).catch("day"),
+  weather: z.enum(weathers).catch("clear"),
+  mood: z.enum(moods).catch("calm"),
   palette: z.array(z.string()).describe("Exactly 3 hex colors like #1a2b3c: dominant, secondary, accent"),
   prosperity: z.number().describe("Integer 0-100. 0 = decayed/broke/desolate, 100 = thriving/rich/abundant"),
   density: z.number().describe("Integer 0-100. 0 = empty and sparse, 100 = packed with buildings and people"),
-  shot: z.enum(shots).describe("Camera framing that best fits this beat"),
+  shot: z.enum(shots).catch("street").describe("Camera framing that best fits this beat"),
   landmarks: z.array(z.object({
-    kind: z.enum(landmarkKinds),
+    kind: z.enum(landmarkKinds).catch("monument"),
     label: z.string().describe("Max 32 characters"),
     scale: z.number().describe("Between 0.3 and 3. 1 = normal size"),
   })).min(1).describe("1 to 6 items. Most important objects first. The first one is the focal point."),
   characters: z.array(z.object({
     name: z.string().describe("Max 28 characters"),
     role: z.string().describe("Max 40 characters"),
-    mood: z.enum(characterMoods),
+    mood: z.enum(characterMoods).catch("neutral"),
   })).describe("0 to 4 people physically present in this place. The player is NOT included."),
 });
 export type World = z.infer<typeof worldSchema>;
@@ -69,6 +69,8 @@ export type Vitals = { health: number; joy: number; skill: number; wealth: numbe
 export type RealmPhase = "forming" | "idle" | "flash" | "outcome" | "ending";
 
 export type RealmProps = {
+  stage?: import("./stage").Stage;
+  base?: import("./stage").Stage;
   world: World | null;
   phase: RealmPhase;
   vitals: Vitals;

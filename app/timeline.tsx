@@ -9,10 +9,10 @@ import {
   type Stats,
 } from "../lib/journey";
 
-import type { World } from "../lib/world";
+import { applyChanges, type Stage } from "../lib/stage";
 
 type Node = {
-  world: World;
+  stage?: Stage;
   id: string;
   col: number;
   lane: number;
@@ -35,7 +35,7 @@ function graph(run: Run) {
   const n = run.turns.length;
   run.turns.forEach((t, k) => {
     nodes.push({
-      world: t.moment.world,
+      stage: t.stage,
       id: `t${k}`,
       col: k,
       lane: 0,
@@ -51,7 +51,7 @@ function graph(run: Run) {
       .filter(({ j }) => t.custom || j !== t.pick);
     alts.forEach(({ c, j }, i) => {
       nodes.push({
-        world: c.world,
+        stage: t.stage && applyChanges(t.stage, c.changes, run.cast),
         id: `a${k}-${j}`,
         col: k + 1,
         lane: [-1, 1, -2][i],
@@ -82,7 +82,9 @@ function graph(run: Run) {
   const last = chosen(run.turns[n - 1]);
   if (last)
     nodes.push({
-      world: last.world,
+      stage:
+        run.turns[n - 1].stage &&
+        applyChanges(run.turns[n - 1].stage!, last.changes, run.cast),
       id: "final",
       col: n,
       lane: 0,
@@ -100,7 +102,7 @@ export default function Timeline({
   final,
   onPreview,
 }: {
-  onPreview: (world: World) => void;
+  onPreview: (stage?: Stage) => void;
   run: Run;
   final: Stats;
 }) {
@@ -137,7 +139,7 @@ export default function Timeline({
 
   function select(node: Node) {
     setSelected(node.id);
-    onPreview(node.world);
+    onPreview(node.stage);
   }
   return (
     <div className="timeline">
@@ -204,9 +206,7 @@ export default function Timeline({
                   }
                 }}
               >
-                <title>
-                  {node.title} · {node.caption}
-                </title>
+                <title>{node.title + " · " + node.caption}</title>
                 <circle cx={x} cy={y} r={22} className="hit" />
                 <circle cx={x} cy={y} r={r} />
                 {node.kind !== "alt" && (
