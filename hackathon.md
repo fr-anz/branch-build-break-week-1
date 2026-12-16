@@ -2,27 +2,27 @@
 
 - **Project:** Branch
 - **Event:** Build Break
-- **What it does:** Turns a prompt into a playable life with 3D settings, branching decisions and alternate outcomes.
+- **What it does:** Plays out seven years of a fictional life in 3D and lets people revisit both chosen and untaken paths.
 - **Live app:** not deployed
-- **Repo:** none
+- **Repo:** https://github.com/fr-anz/branch-build-break-week-1
 - **Frontend:** not deployed
 - **Convex deployment:** not deployed
 - **Components:** none
 - **Partner stack:** convex, workos, firecrawl, mastra, supermemory, sentry
-- **Convex features:** schema, index, queries, mutations, internal mutation
-- **Auth:** none
-- **AI models:** none
+- **Convex features:** schema, tables, indexes, queries, mutations
+- **Auth:** WorkOS (optional)
+- **AI models:** Google Gemini (selected by GEMINI_MODEL)
 - **Started:** 2026-12-15T15:53:31Z
-- **Last updated:** 2026-12-15T16:49:31Z
+- **Last updated:** 2026-12-16T02:56:07Z
 
 ## Partner evidence
 
-- **Convex:** locally verified private map snapshots, plus a separate public example subscription (`convex/simulations.ts`, `convex/examples.ts`, `app/api/library/route.ts`).
-- **WorkOS:** optional AuthKit sign-in and authenticated map access (`proxy.ts`, `app/account.tsx`, `convex/auth.config.ts`).
-- **Firecrawl:** opt-in external search during development for scenario context (`app/api/generate/route.ts`).
-- **Mastra:** development-only structured timeline generation with a configurable Gemini model (`app/api/generate/route.ts`).
-- **Supermemory:** optional work-style preference storage and recall (`app/account.tsx`).
-- **Sentry:** optional browser error reporting (`instrumentation-client.ts`).
+- **Convex:** optional private autosaves, public read-only snapshots and atomic daily limits (`convex/schema.ts`, `convex/journeys.ts`, `app/api/library/route.ts`)
+- **WorkOS:** optional AuthKit sign-in and identity for cross-device saves (`app/account.tsx`, `proxy.ts`, `lib/server.ts`, `convex/auth.config.ts`)
+- **Firecrawl:** optional premise search with consent and opening sources on the timeline (`lib/partners.ts`, `app/api/journey/route.ts`, `app/archive.tsx`)
+- **Mastra:** streams structured Gemini story and staging responses (`app/api/journey/route.ts`, `app/director.ts`)
+- **Supermemory:** optional signed-in choice summaries and recall across lives (`app/archive.tsx`, `app/api/library/route.ts`, `lib/partners.ts`)
+- **Sentry:** optional filtered browser and API error reports (`instrumentation-client.ts`, `instrumentation.ts`, `lib/server.ts`)
 
 ## Log
 
@@ -55,3 +55,14 @@ Built prompt-first life stories with recurring people, a journal, custom actions
 and previews of unchosen outcomes (`lib/life.ts`, `app/lives.tsx`). Added a 3D
 basketball court and optional sound. Checked both snapshot formats against
 local Convex and tested mobile branching and legacy links. Live AI is unverified.
+
+### 2026-12-15 - 7ba480d
+Introduced the seven-year Gemini journey, Three.js Realm, alternate flashes
+and timeline tree (`lib/journey.ts`, `app/realm/index.tsx`, `app/timeline.tsx`).
+
+### 2026-12-16 - working tree
+Retired the older games. Added staged scenes, persistent keepsakes, location changes and CC0 furniture
+(`lib/stage.ts`, `app/realm/staging.ts`, `public/realm/ASSETS.md`).
+Verified two seven-year Gemini runs, local Convex autosave, guest isolation, resume and read-only replay
+(`convex/journeys.ts`, `app/journey.tsx`, `app/l/[id]/page.tsx`).
+Wired optional sign-in, search, memory and error reporting. Search and memory tests use offline doubles.
