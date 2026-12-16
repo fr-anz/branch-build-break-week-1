@@ -29,7 +29,7 @@ void main(){
  c+=forming*vec3(.56,.83,1.)*step(.84,h)*exp(-length(fract(v)-.5)*26.)*(1.+sin(time+h*200.));
  }}
  c*=1.-.72*r*r;
- c*=1.-end*(.72-.58*smoothstep(.19,.67,r));
+ c*=1.-end*.08;
  gl_FragColor=vec4(c,1.);
 }`;
 const clamp = T.MathUtils.clamp;
@@ -325,7 +325,7 @@ function start(
             fit,
           ) *
           zoom *
-          (ending ? 1.8 : 1);
+          (ending ? 1.12 : 1);
         target
           .set(
             Math.sin(orbit) * range,

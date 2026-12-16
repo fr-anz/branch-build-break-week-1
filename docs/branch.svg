@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-labelledby="title desc">
+  <title id="title">Branch — Seven years, one life.</title>
+  <desc id="desc">A golden trail splits into several paths through the hills below a city at dusk.</desc>
+  <defs>
+    <radialGradient id="sky" cx="78%" cy="64%" r="65%">
+      <stop stop-color="#ffb878"/>
+      <stop offset=".22" stop-color="#bd7171"/>
+      <stop offset=".48" stop-color="#574369"/>
+      <stop offset=".78" stop-color="#222139"/>
+      <stop offset="1" stop-color="#11111d"/>
+    </radialGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fff2be"/>
+      <stop offset="1" stop-color="#ffbf81"/>
+    </linearGradient>
+    <pattern id="lights" width="28" height="24" patternUnits="userSpaceOnUse">
+      <path fill="#ffc48b" d="M2 2h3v4H2zm8 0h3v4h-3zm8 8h3v4h-3zM2 18h3v4H2z"/>
+    </pattern>
+    <path id="spark" d="M0-7Q0 0 6 0Q0 0 0 7Q0 0-6 0Q0 0 0-7" fill="#fff0c9"/>
+    <path id="city" d="M695 222v-38h16v-14h9v-11h19v31h10v-55h24v29h9v-42h8V95h4v27h11v39h10v14h13v-30h24v48h7v-26h17v18h10v-34h13v-12h11v12h8v29h24v-20h15v-14h12v43h19v-65h9v-16h3V86h2v22h6v16h12v27h7v-18h20v42h8v-61h25v35h20v-14h14v-29h20v58h22v62z"/>
+    <path id="pine" d="M0-48l-9 22h4l-9 15h6l-11 14h38L8-11h6L5-26h4z"/>
+  </defs>
+  <rect width="1200" height="340" fill="url(#sky)"/>
+  <g fill="#fff1d5">
+    <circle cx="584" cy="44" r="1.5"/><circle cx="820" cy="62" r="1.6"/>
+    <circle cx="475" cy="140" r="1.3"/><circle cx="705" cy="98" r="1.8"/>
+    <circle cx="892" cy="33" r="1.1"/><circle cx="1144" cy="49" r="1.3"/>
+    <circle cx="112" cy="42" r="1.2"/><circle cx="338" cy="276" r="1.6"/>
+    <circle cx="626" cy="140" r="1"/><circle cx="384" cy="65" r="1.5"/>
+  </g>
+  <use href="#spark" x="520" y="86"/><use href="#spark" x="722" y="36"/>
+  <use href="#spark" x="1070" y="61"/><use href="#spark" x="440" y="229"/>
+  <circle cx="927" cy="139" r="97" fill="#ffcc8c" opacity=".1"/>
+  <circle cx="927" cy="139" r="73" fill="url(#sun)"/>
+  <path fill="#fbad85" opacity=".55" d="M742 128h188l-45-4-22-4-45 5zm232-41h179l-45-3-22-4-46 4z"/>
+  <path fill="#624365" d="M520 220l151-80 43 19 54-25 106 50 82-23 84-29 31 6 90-55 39 8v160H520z"/>
+  <use href="#city" fill="#332943"/>
+  <use href="#city" fill="url(#lights)" opacity=".65"/>
+  <path fill="#211e36" d="M0 280Q290 300 553 181Q637 138 769 196T1008 185Q1110 136 1200 161V340H0Z"/>
+  <path fill="#11111e" d="M0 229Q254 330 484 236T798 231Q932 278 1200 154V340H0Z"/>
+  <g fill="#11111e">
+    <use href="#pine" x="1141" y="186"/><use href="#pine" x="1166" y="174"/>
+    <use href="#pine" transform="translate(1194 164) scale(1.65)"/>
+    <use href="#pine" transform="translate(578 214) scale(.75)"/>
+    <use href="#pine" transform="translate(553 221) scale(1.14)"/>
+  </g>
+  <g fill="none" stroke-linecap="round">
+    <path stroke="#c3aaff" stroke-width="2.5" stroke-dasharray="4 8" d="M579 311C689 235 598 222 695 200M748 253Q853 277 965 300M842 234C963 222 1025 269 1128 220"/>
+    <path stroke="#ffd18f" stroke-width="4" d="M472 346C600 325 611 264 748 253S832 223 927 197"/>
+  </g>
+  <g fill="#c3aaff">
+    <circle cx="695" cy="200" r="6"/><circle cx="965" cy="300" r="6"/><circle cx="1128" cy="220" r="6"/>
+  </g>
+  <g fill="#ffd18f">
+    <circle cx="579" cy="311" r="7"/><circle cx="748" cy="253" r="7"/><circle cx="842" cy="234" r="7"/>
+    <circle cx="927" cy="197" r="7"/><circle cx="927" cy="197" r="13" fill="none" stroke="#ffd18f" stroke-width="2"/>
+  </g>
+  <text x="73" y="182" font-family="Georgia, 'Times New Roman', serif" font-size="126" letter-spacing="-5" fill="#fff5e6">Branch</text>
+  <text x="80" y="234" font-family="Arial, sans-serif" font-size="29" letter-spacing="1" fill="#ffd18f">Seven years, one life.</text>
+</svg>

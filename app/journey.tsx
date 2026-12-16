@@ -25,7 +25,6 @@ import {
   choiceSchema,
   START_YEAR,
   ageAtYear,
-  apply,
   chosen,
   cleanChoice,
   cleanMoment,
@@ -269,20 +268,6 @@ export default function Journey({
       setScenes((previous) => ({ ...previous, [year]: scene }));
   };
   const [preview, setPreview] = useState<Stage>();
-  function returnToTree() {
-    setPreview(undefined);
-    requestAnimationFrame(() =>
-      document.querySelector<SVGGElement>(".node.on")?.focus(),
-    );
-  }
-  useEffect(() => {
-    if (!preview) return;
-    function close(e: globalThis.KeyboardEvent) {
-      if (e.key === "Escape") returnToTree();
-    }
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [preview]);
   const [custom, setCustom] = useState("");
   const [collapsed, setCollapsed] = useState(false);
   const finishFlash = useRef<((skip: boolean) => void) | null>(null);
@@ -696,7 +681,7 @@ export default function Journey({
             world={preview?.backdrop ?? world}
             base={preview ?? base}
             stage={preview ?? stage}
-            phase={preview ? "idle" : phase}
+            phase={phase}
             vitals={
               run ? vitals(run) : { health: 70, joy: 60, skill: 30, wealth: 50 }
             }
@@ -753,7 +738,7 @@ export default function Journey({
               }
             }}
           >
-            {saveState === "error" && (
+            {saveState === "error" && view.kind !== "ending" && (
               <span role="status">Autosave unavailable</span>
             )}
             {account}
@@ -799,8 +784,8 @@ export default function Journey({
             )}
             {!ai && (
               <p className="note">
-                Branch needs a story model. Set STORY_MODEL and its API key, or
-                GEMINI_MODEL with GOOGLE_GENERATIVE_AI_API_KEY.
+                Set GOOGLE_GENERATIVE_AI_API_KEY for Gemini or configure
+                STORY_MODEL with its provider’s API key.
               </p>
             )}
             {error && (
@@ -991,7 +976,7 @@ export default function Journey({
         {run && view.kind === "ending" && (
           <motion.div
             key="ending"
-            className={preview ? "ending-view inspecting" : "ending-view"}
+            className="ending-view"
             tabIndex={-1}
             ref={focusHeading}
             aria-label="Your timeline"
@@ -1002,38 +987,28 @@ export default function Journey({
             }}
           >
             <Timeline
+              run={run}
               onPreview={setPreview}
-              run={run}
-              final={apply(
-                run.turns[YEARS - 1].stats,
-                chosen(run.turns[YEARS - 1])!,
-              )}
-            />
-            {preview && (
-              <button
-                className="continue back"
-                ref={focusHeading}
-                onClick={returnToTree}
-              >
-                Back to timeline
-              </button>
-            )}
-            <Archive
-              saveState={saveState}
-              run={run}
-              replay={!!replay}
-              storage={storage}
-              memory={memory}
-            />
-            {replay ? (
-              <a className="continue" href="/">
-                Begin your own life
-              </a>
-            ) : (
-              <button className="continue" onClick={restart}>
-                Begin another life
-              </button>
-            )}
+              restart={
+                replay ? (
+                  <a className="continue" href="/">
+                    Play your own life <ArrowRight size={18} />
+                  </a>
+                ) : (
+                  <button className="continue" onClick={restart}>
+                    Start a new life <ArrowRight size={18} />
+                  </button>
+                )
+              }
+            >
+              <Archive
+                saveState={saveState}
+                run={run}
+                replay={!!replay}
+                storage={storage}
+                memory={memory}
+              />
+            </Timeline>
           </motion.div>
         )}
       </AnimatePresence>

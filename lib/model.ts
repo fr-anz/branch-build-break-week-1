@@ -9,7 +9,7 @@ const keys: Record<string, string> = {
 export function storyModel() {
   const id =
     process.env.STORY_MODEL?.trim() ||
-    (process.env.GEMINI_MODEL ? "google/" + process.env.GEMINI_MODEL.trim() : "");
+    "google/" + (process.env.GEMINI_MODEL?.trim() || "gemini-3.1-flash-lite");
   const [provider, ...rest] = id.split("/");
   const name = rest.join("/");
   const key = keys[provider];

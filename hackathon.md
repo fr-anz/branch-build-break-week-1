@@ -3,24 +3,24 @@
 - **Project:** Branch
 - **Event:** Build Break
 - **What it does:** Plays out seven years of a fictional life in 3D and lets people revisit both chosen and untaken paths.
-- **Live app:** not deployed
+- **Live app:** https://branch-build-break.vercel.app
 - **Repo:** https://github.com/fr-anz/branch-build-break-week-1
-- **Frontend:** not deployed
-- **Convex deployment:** not deployed
+- **Frontend:** Vercel
+- **Convex deployment:** https://festive-porcupine-693.convex.cloud
 - **Components:** none
 - **Partner stack:** convex, workos, firecrawl, mastra, supermemory, sentry
 - **Convex features:** schema, tables, indexes, queries, mutations
 - **Auth:** WorkOS (optional)
-- **AI models:** Google Gemini (selected by GEMINI_MODEL)
+- **AI models:** Google Gemini or an OpenRouter model via STORY_MODEL, optional subq-snap-1.3
 - **Started:** 2026-12-15T15:53:31Z
-- **Last updated:** 2026-12-16T02:56:07Z
+- **Last updated:** 2026-12-16T15:25:09Z
 
 ## Partner evidence
 
 - **Convex:** optional private autosaves, public read-only snapshots and atomic daily limits (`convex/schema.ts`, `convex/journeys.ts`, `app/api/library/route.ts`)
 - **WorkOS:** optional AuthKit sign-in and identity for cross-device saves (`app/account.tsx`, `proxy.ts`, `lib/server.ts`, `convex/auth.config.ts`)
 - **Firecrawl:** optional premise search with consent and opening sources on the timeline (`lib/partners.ts`, `app/api/journey/route.ts`, `app/archive.tsx`)
-- **Mastra:** streams structured Gemini story and staging responses (`app/api/journey/route.ts`, `app/director.ts`)
+- **Mastra:** streams structured story and staging responses (`app/api/journey/route.ts`, `app/director.ts`)
 - **Supermemory:** optional signed-in choice summaries and recall across lives (`app/archive.tsx`, `app/api/library/route.ts`, `lib/partners.ts`)
 - **Sentry:** optional filtered browser and API error reports (`instrumentation-client.ts`, `instrumentation.ts`, `lib/server.ts`)
 
@@ -66,3 +66,12 @@ Retired the older games. Added staged scenes, location changes and CC0 furniture
 Verified two seven-year Gemini runs, local Convex autosave, guest isolation, resume and read-only replay
 (`convex/journeys.ts`, `app/journey.tsx`, `app/l/[id]/page.tsx`).
 Wired optional sign-in, search, memory and error reporting. Search and memory tests use offline doubles.
+
+### 2026-12-16 - 3ae2b1f
+Reworked the journey with ambient audio, animated previews of untaken paths and scenes based on the player's premise (`app/sound.ts`, `app/interlude.tsx`, `lib/stage.ts`).
+Added Google or OpenRouter model selection for Mastra and optional SubQ Snap checks for location changes and converging paths (`lib/model.ts`, `lib/snap.ts`).
+
+### 2026-12-16 - working tree
+Deployed Branch to Vercel and the journey schema, indexes and functions to Convex Cloud.
+Verified a live opening with three choices and a separate 3D scene stream (`app/api/journey/route.ts`).
+Checked the WorkOS staging sign-in redirect and Convex metering. Signed-in saves and recall still need an end-to-end check.
