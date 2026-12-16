@@ -1,14 +1,28 @@
 import * as Sentry from "@sentry/nextjs";
-
-// Shared maps live in URL fragments. Keep them out of error reports.
-if (process.env.NEXT_PUBLIC_SENTRY_DSN && !/^#(view|life)=/.test(location.hash)) {
+const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
+if (dsn)
   Sentry.init({
-    dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
+    dsn,
     beforeSend(event) {
-      if (/^#(view|life)=/.test(location.hash)) return null;
-      if (event.request) event.request.url = location.origin + location.pathname;
-      delete event.breadcrumbs;
-      return event;
+      if (location.pathname.startsWith("/l/")) return null;
+      // Allow only a fixed message and frame coordinates. Errors can quote the prompt.
+      const frames = event.exception?.values?.[0]?.stacktrace?.frames?.map(
+        ({ lineno, colno }) => ({ lineno, colno, filename: "branch" }),
+      );
+      return {
+        type: event.type,
+        event_id: event.event_id,
+        timestamp: event.timestamp,
+        level: event.level,
+        exception: {
+          values: [
+            {
+              type: "BranchError",
+              value: "Client failure",
+              stacktrace: { frames },
+            },
+          ],
+        },
+      };
     },
   });
-}

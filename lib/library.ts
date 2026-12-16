@@ -1,72 +1,86 @@
-import { lifeSchema, type Life } from "./life";
-import { simulation, type Game } from "./simulation";
+import { z } from "zod";
+import {
+  YEARS,
+  choiceSchema,
+  momentSchema,
+  profileSchema,
+  chosen,
+  finished,
+  type Run,
+} from "./journey";
+import { appearance, cleanStage, stageSchema } from "./stage";
+import { cleanWorld, worldSchema } from "./world";
 
-export type Entry = { version?: number; id: string; date: number; question: string };
-const storageKey = "branch.saved.v1";
-const remote = Boolean(process.env.NEXT_PUBLIC_CONVEX_URL);
-export const locationLabel = remote ? "Convex" : "this browser";
-
-function guestKey() {
-  let key = localStorage.getItem("branch.guest");
-  if (!key) {
-    key = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join("");
-    localStorage.setItem("branch.guest", key);
-  }
-  return key;
+export const MAX_BYTES = 200_000;
+const world = worldSchema.transform(cleanWorld);
+const choice = choiceSchema.extend({
+  world,
+  changes: choiceSchema.shape.changes.max(8),
+});
+const turn = z
+  .object({
+    stats: z.object({
+      cash: z.number(),
+      health: z.number(),
+      joy: z.number(),
+      skill: z.number(),
+    }),
+    moment: momentSchema.extend({
+      world,
+      choices: z.array(choice).length(3),
+      converges: momentSchema.shape.converges.max(3),
+    }),
+    pick: z.int().min(0).max(2).optional(),
+    custom: choice.optional(),
+    stage: stageSchema.extend({
+      backdrop: world,
+      actors: stageSchema.shape.actors.max(5),
+      props: stageSchema.shape.props.max(12),
+    }),
+  })
+  .transform((t) => ({ ...t, stage: cleanStage(t.stage.backdrop, t.stage) }));
+const snapshotSchema = z
+  .object({
+    prompt: z.string().max(600),
+    profile: profileSchema.extend({ currency: z.string().regex(/^[A-Z]{3}$/) }),
+    cast: z.record(z.string(), appearance),
+    turns: z.array(turn).min(1).max(YEARS),
+    sources: z
+      .array(z.url({ protocol: /^https?$/ }).max(1000))
+      .max(3)
+      .optional(),
+    recalled: z.boolean().optional(),
+  })
+  .refine((r) =>
+    r.turns.every(
+      (t, i) =>
+        !(t.custom && t.pick !== undefined) &&
+        (i === r.turns.length - 1 || chosen(t)) &&
+        t.moment.converges.every(
+          (c) =>
+            Number.isInteger(c.year) &&
+            c.year >= 1 &&
+            c.year <= i &&
+            [0, 1, 2].includes(c.choice),
+        ),
+    ),
+  );
+export function decode(snapshot: string, share = false): Run {
+  if (
+    snapshot.length > MAX_BYTES ||
+    new TextEncoder().encode(snapshot).length > MAX_BYTES
+  )
+    throw Error("Too large");
+  const run = snapshotSchema.parse(JSON.parse(snapshot));
+  if (share && !finished(run)) throw Error("Incomplete");
+  return run;
 }
-
-async function library(op: "list" | "save" | "load" | "remove", data: { id?: string; snapshot?: string } = {}) {
-  if (remote) {
-    const response = await fetch("/api/library", {
-      method: "POST", headers: { "Content-Type": "application/json", "x-branch-guest": guestKey() },
-      body: JSON.stringify({ op, ...data }), signal: AbortSignal.timeout(9000),
-    });
-    if (!response.ok) throw Error("Convex unavailable. Check sign-in or run npm run backend. Your current map is intact.");
-    return response.json();
-  }
-  const rows: (Entry & { snapshot: string })[] = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
-  if (op === "list") return rows;
-  if (op === "load") return rows.find(row => row.id === data.id)?.snapshot;
-  if (op === "save" && data.snapshot) {
-    const raw = JSON.parse(data.snapshot);
-    const question = raw.version===2 ? lifeSchema.parse(raw).prompt : simulation.parse(raw).settings.question;
-    rows.unshift({ version: raw.version, id: crypto.randomUUID(), date: Date.now(), snapshot: data.snapshot, question });
-  }
-  localStorage.setItem(storageKey, JSON.stringify(rows.filter(row => row.id !== data.id)));
-}
-
-export const listGames = async (version=1): Promise<Entry[]> => (await library("list")).filter((item:Entry)=>(item.version??1)===version);
-export const loadLife = async (id: string) => lifeSchema.parse(JSON.parse(await library("load",{id})));
-export async function saveGame(game: Game | Life) {
-  const snapshot=JSON.stringify(game);
-  if (remote && snapshot.length>200000) throw Error("This map is too large for a Convex snapshot. Its browser draft remains available.");
-  return library("save", { snapshot });
-}
-export const loadGame = async (id: string) => simulation.parse(JSON.parse(await library("load", { id })));
-export const removeGame = (id: string) => library("remove", { id });
-
-// Only the game travels in the fragment. No owner credentials or database IDs.
-export async function shareLink(game: Game | Life) {
-  const snapshot=JSON.stringify(game);
-  if (snapshot.length>200000) throw Error("This map is too large for a share link.");
-  const stream = new Blob([snapshot]).stream().pipeThrough(new CompressionStream("gzip"));
-  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-  return location.origin + (game.version===2 ? "/#life=" : "/classic#view=") + btoa(Array.from(bytes, b => String.fromCharCode(b)).join(""));
-}
-
-export const readLink = async (hash:string) => simulation.parse(await unpack(hash));
-export const readLife = async (hash:string) => lifeSchema.parse(await unpack(hash));
-async function unpack(hash: string) {
-  if (hash.length > 300000) throw Error("Link too large");
-  const bytes = Uint8Array.from(atob(hash.slice(6)), c => c.charCodeAt(0));
-  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")).getReader();
-  const decoder = new TextDecoder();
-  let json = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    json += decoder.decode(value, { stream: true });
-    if (json.length > 200000) { await reader.cancel(); throw Error("Map too large"); }
-  }
-  return JSON.parse(json + decoder.decode());
+export function serialize(snapshot: string, share = false) {
+  const run = decode(snapshot, share);
+  const result = JSON.stringify(
+    share ? { ...run, prompt: "", recalled: undefined } : run,
+  );
+  if (new TextEncoder().encode(result).length > MAX_BYTES)
+    throw Error("Too large");
+  return result;
 }

@@ -1,14 +1,16 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-
 export default defineSchema({
-  simulations: defineTable({ owner: v.string(), snapshot: v.string(), question: v.string() }).index("by_owner", ["owner"]),
-  examples: defineTable({
-    question: v.string(),
-    paths: v.array(v.object({
-      title: v.string(),
-      monthlyNet: v.number(),
-      tradeoff: v.string(),
-    })),
-  }),
+  journeys: defineTable({
+    owner: v.string(),
+    runId: v.string(),
+    snapshot: v.string(),
+    updated: v.number(),
+  })
+    .index("by_owner_run", ["owner", "runId"])
+    .index("by_owner_updated", ["owner", "updated"]),
+  shares: defineTable({ snapshot: v.string() }),
+  usage: defineTable({ key: v.string(), count: v.number() }).index("by_key", [
+    "key",
+  ]),
 });
