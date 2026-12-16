@@ -9,12 +9,22 @@ import {
   type KeyboardEvent,
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowUp, RotateCcw } from "lucide-react";
+import {
+  ArrowUp,
+  RotateCcw,
+  Volume2,
+  VolumeX,
+  ArrowRight,
+  MapPin,
+  ChevronDown,
+  ChevronUp,
+} from "lucide-react";
 import {
   YEARS,
   finished,
   choiceSchema,
   START_YEAR,
+  ageAtYear,
   apply,
   chosen,
   cleanChoice,
@@ -22,7 +32,6 @@ import {
   cleanProfile,
   contextFor,
   current,
-  money,
   start,
   vitals,
   type Choice,
@@ -34,6 +43,9 @@ import { director, stream, type Scene } from "./director";
 import { applyChanges, lightStage, remember, type Stage } from "../lib/stage";
 import { Archive, library } from "./archive";
 import { decode } from "../lib/library";
+import { useSound } from "./sound";
+import { Interlude } from "./interlude";
+import { StateLine } from "./stats";
 import Timeline from "./timeline";
 import "./journey.css";
 
@@ -81,8 +93,6 @@ const message = (e: unknown) =>
   e instanceof Error && e.name === "Error"
     ? e.message
     : "The story couldn't continue. Try again.";
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 type View =
   | { kind: "landing" }
   | { kind: "forming"; note: string }
@@ -133,7 +143,10 @@ function Composer({
         onChange={(e) => set(e.target.value)}
         onKeyDown={onKey}
       />
-      <button aria-label="Submit" disabled={disabled || !value.trim()}>
+      <button
+        aria-label={autoFocus ? "Begin life" : "Submit your action"}
+        disabled={disabled || !value.trim()}
+      >
         <ArrowUp size={18} />
       </button>
     </form>
@@ -142,37 +155,6 @@ function Composer({
 
 function focusHeading(node: HTMLElement | null) {
   node?.focus({ preventScroll: true });
-}
-
-function Delta({
-  label,
-  n,
-  format,
-}: {
-  label: string;
-  n: number;
-  format?: (n: number) => string;
-}) {
-  const reduced = useReducedMotion();
-  const [value, setValue] = useState(0);
-  useEffect(() => {
-    if (reduced || !n) return;
-    const start = performance.now();
-    const id = setInterval(() => {
-      const t = Math.min(1, (performance.now() - start) / 650);
-      setValue(Math.round(Math.abs(n) * (1 - (1 - t) ** 3)));
-      if (t === 1) clearInterval(id);
-    }, 40);
-    return () => clearInterval(id);
-  }, [n, reduced]);
-  const amount = reduced ? Math.abs(n) : value;
-  if (!n) return null;
-  return (
-    <span className={n > 0 ? "up" : "down"}>
-      {label} {n > 0 ? "+" : "−"}
-      {format ? format(amount) : amount}
-    </span>
-  );
 }
 
 export default function Journey({
@@ -201,7 +183,9 @@ export default function Journey({
   const [scenes, setScenes] = useState<Record<number, Scene>>({});
   const [ground, setGround] = useState(false);
   const [draft, setDraft] = useState("");
-  const [saveError, setSaveError] = useState(false);
+  const [saveState, setSaveState] = useState<"saving" | "saved" | "error">(
+    "saving",
+  );
   const [latest, setLatest] = useState<{
     snapshot: string;
     runId: string;
@@ -245,6 +229,7 @@ export default function Journey({
     };
   }, [storage, replay]);
   function resume(row: NonNullable<typeof latest>) {
+    sound.start();
     const restored = decode(row.snapshot);
     const last = restored.turns.at(-1)!;
     runId.current = row.runId;
@@ -259,7 +244,6 @@ export default function Journey({
           restored.turns.length + 1,
           restored.cast,
           restored.profile,
-          last.stage?.props.find((p) => p.id === last.stage?.token),
           controller.signal,
           publish(restored.turns.length + 1, controller.signal),
         );
@@ -300,6 +284,19 @@ export default function Journey({
     return () => window.removeEventListener("keydown", close);
   }, [preview]);
   const [custom, setCustom] = useState("");
+  const [collapsed, setCollapsed] = useState(false);
+  const finishFlash = useRef<((skip: boolean) => void) | null>(null);
+  async function showPaths(choices: Choice[], selected?: number) {
+    const paths = choices.filter((_, i) => i !== selected);
+    for (const [index, choice] of paths.entries()) {
+      setView({ kind: "flash", choice, index, total: paths.length });
+      const skip = await new Promise<boolean>((resolve) => {
+        finishFlash.current = resolve;
+      });
+      finishFlash.current = null;
+      if (skip) break;
+    }
+  }
   const [pendingNext, setPendingNext] = useState(false);
   const busy = useRef(false);
   const session = useRef(0);
@@ -310,9 +307,6 @@ export default function Journey({
     retry: () => Promise<Moment>;
   } | null>(null);
 
-  useEffect(() => {
-    void import("./realm");
-  }, []);
   useEffect(() => {
     if (reduced || view.kind !== "landing" || prompt) return;
     const id = setInterval(() => setHint((h) => (h + 1) % hints.length), 4200);
@@ -335,22 +329,16 @@ export default function Journey({
   function begin() {
     const text = prompt.trim();
     if (!text || !ai) return;
+    sound.start();
     void guard(async (live) => {
-      setView({ kind: "forming", note: "Imagining your world…" });
+      setView({ kind: "forming", note: "Writing your first year…" });
       try {
         requests.current?.abort();
         requests.current = new AbortController();
         setScenes({});
         runId.current = crypto.randomUUID();
         const signal = requests.current.signal;
-        const direct = director(
-          1,
-          {},
-          undefined,
-          undefined,
-          signal,
-          publish(1, signal),
-        );
+        const direct = director(1, {}, undefined, signal, publish(1, signal));
         const data = await post<Opening>(
           { kind: "open", prompt: text, ground },
           signal,
@@ -375,6 +363,8 @@ export default function Journey({
   function play(action: number | string) {
     if (!run) return;
     void guard(async (live) => {
+      sound.play("choose");
+      setCollapsed(false);
       const snapshot = activeStage!;
       const base = {
         ...run,
@@ -430,7 +420,6 @@ export default function Journey({
               year + 1,
               remember(base.cast, visible),
               base.profile,
-              visible.props.find((p) => p.id === visible.token),
               signal,
               publish(year + 1, signal),
             );
@@ -452,18 +441,18 @@ export default function Journey({
       const call = isCustom || !last ? fetchTurn() : null;
       call?.catch(() => {});
       setCustom("");
-      const alts = isCustom
-        ? turn.moment.choices
-        : turn.moment.choices.filter((_, i) => i !== action);
-      for (const [index, choice] of alts.entries()) {
-        setView({ kind: "flash", choice, index, total: alts.length });
-        await wait(reduced ? 850 : isCustom ? 1250 : 1650);
-        if (!live()) return;
-      }
+      await showPaths(
+        turn.moment.choices,
+        typeof action === "number" ? action : undefined,
+      );
+      if (!live()) return;
       try {
         let via: Choice | undefined;
         if (isCustom) {
-          setView({ kind: "forming", note: `Year ${year} unfolds…` });
+          setView({
+            kind: "forming",
+            note: `Writing the outcome of your decision…`,
+          });
           via = cleanChoice(
             await Promise.race([early, call!.then((r) => r.via!)]),
             turn.moment.world,
@@ -510,15 +499,17 @@ export default function Journey({
 
   function proceed() {
     if (!run || view.kind !== "outcome") return;
+    setCollapsed(false);
     if (!next.current) {
       setView({ kind: "ending" });
       return;
     }
+    sound.play("advance");
     const pending = next.current;
     void guard(async (live) => {
       setView({
         kind: "forming",
-        note: `${START_YEAR + run.turns.length} is taking shape…`,
+        note: `Writing the next year, ${START_YEAR + run.turns.length}…`,
       });
       try {
         const moment = await (error ? pending.retry() : pending.promise);
@@ -539,7 +530,7 @@ export default function Journey({
   }
 
   useEffect(() => {
-    if (view.kind !== "idle") return;
+    if (view.kind !== "idle" && view.kind !== "outcome") return;
     function onKey(e: globalThis.KeyboardEvent) {
       if (
         e.repeat ||
@@ -550,6 +541,15 @@ export default function Journey({
         (e.target as HTMLElement).closest("textarea, input")
       )
         return;
+      if (view.kind === "outcome") {
+        if (
+          e.key === "Enter" &&
+          !(e.target as HTMLElement).closest("button,summary,a")
+        )
+          proceed();
+        return;
+      }
+      if (collapsed) return;
       const i = ["a", "b", "c"].indexOf(e.key.toLowerCase());
       if (i >= 0) play(i);
     }
@@ -558,7 +558,10 @@ export default function Journey({
   });
 
   function restart() {
+    lastWrite.current = "";
     session.current++;
+    finishFlash.current?.(true);
+    setCollapsed(false);
     requests.current?.abort();
     busy.current = false;
     next.current = null;
@@ -569,7 +572,7 @@ export default function Journey({
     setPrompt("");
     setGround(false);
     setDraft("");
-    setSaveError(false);
+    setSaveState("saving");
     setError("");
     setCustom("");
     setView({ kind: "landing" });
@@ -582,11 +585,7 @@ export default function Journey({
     turn?.stage ??
     scenes[year]?.stage ??
     (turn && run
-      ? lightStage(turn.moment.world, run.cast, {
-          id: "token",
-          noun: turn.moment.token,
-          relation: "held_by",
-        })
+      ? lightStage(turn.moment.world, run.cast, turn.moment.story)
       : undefined);
   useEffect(() => {
     if (
@@ -614,13 +613,16 @@ export default function Journey({
     if (lastWrite.current === row.snapshot) return;
     lastWrite.current = row.snapshot;
     setLatest(row);
+    setSaveState("saving");
     queue.current = queue.current.then(async () => {
       try {
         await library({ op: "save", ...row });
-        setSaveError(false);
+        if (lastWrite.current === row.snapshot) setSaveState("saved");
       } catch {
-        lastWrite.current = "";
-        setSaveError(true);
+        if (lastWrite.current === row.snapshot) {
+          lastWrite.current = "";
+          setSaveState("error");
+        }
       }
     });
   }, [run, storage, replay, view.kind, Boolean(scenes[year]?.complete)]);
@@ -638,18 +640,46 @@ export default function Journey({
     view.kind === "flash"
       ? `${year}-flash-${view.index}`
       : `${year}-${view.kind}`;
+  const sound = useSound(
+    preview?.backdrop ??
+      (view.kind === "flash" ? base?.backdrop : world) ??
+      null,
+    view.kind !== "landing",
+  );
+  useEffect(() => {
+    if (error) sound.play("error");
+    else if (view.kind === "flash") sound.play("flash");
+    else if (view.kind === "ending" && !replay) sound.play("ending");
+    else if (view.kind === "outcome" && pick && turn && run) {
+      const after = current(run);
+      const score =
+        after.health +
+        after.joy +
+        after.skill -
+        turn.stats.health -
+        turn.stats.joy -
+        turn.stats.skill;
+      sound.play((score || pick.cash) < 0 ? "loss" : "gain");
+      sound.changes([
+        pick.cash,
+        after.health - turn.stats.health,
+        after.joy - turn.stats.joy,
+        after.skill - turn.stats.skill,
+      ]);
+    }
+  }, [beat, error]);
   const fade = {
     initial: { opacity: 0, y: reduced ? 0 : 12 },
     animate: { opacity: 1, y: 0 },
     exit: { opacity: 0, y: reduced ? 0 : -8 },
     transition: {
-      duration: reduced ? 0.12 : 0.38,
+      duration: reduced ? 0.12 : 0.24,
       ease: [0.22, 1, 0.36, 1] as const,
     },
   };
 
   return (
-    <div
+    <main
       data-stage={
         scenes[year]?.complete ? "complete" : stage ? "assembling" : "waiting"
       }
@@ -660,7 +690,7 @@ export default function Journey({
           className="realm"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          transition={{ duration: reduced ? 0.2 : 1.6 }}
+          transition={{ duration: reduced ? 0.2 : 0.55 }}
         >
           <Realm
             world={preview?.backdrop ?? world}
@@ -675,41 +705,61 @@ export default function Journey({
           />
         </motion.div>
       )}
-      {view.kind !== "landing" && view.kind !== "ending" && (
-        <button className="restart" onClick={restart} aria-label="Start over">
-          <RotateCcw size={15} />
-        </button>
-      )}
-
-      {run && !replay && (
-        <div
-          className="corner"
-          onSubmitCapture={(e) => {
-            if (
-              !(e.target as HTMLFormElement).hasAttribute("data-signin") ||
-              !activeStage
-            )
-              return;
-            try {
-              const snapshot = JSON.stringify({
-                ...run,
-                turns: run.turns.map((t, i) =>
-                  i === year - 1 ? { ...t, stage: activeStage } : t,
-                ),
-              });
-              sessionStorage.setItem(
-                "branch.signin",
-                JSON.stringify({ snapshot, runId: runId.current }),
-              );
-            } catch {
-              /* Continue to AuthKit even if storage is disabled. */
-            }
-          }}
-        >
-          {saveError && <span role="status">Autosave unavailable</span>}
-          {account}
+      <div className="toolbar" hidden={view.kind === "flash"}>
+        {view.kind !== "landing" && view.kind !== "ending" && (
+          <button title="Start over" onClick={restart} aria-label="Start over">
+            <RotateCcw size={18} />
+          </button>
+        )}
+        <div className="volume">
+          <button
+            onClick={sound.toggle}
+            title={sound.volume ? "Mute sound" : "Turn on sound"}
+            aria-label={sound.volume ? "Mute sound" : "Turn on sound"}
+          >
+            {sound.volume ? <Volume2 size={20} /> : <VolumeX size={20} />}
+          </button>
+          <input
+            aria-label="Volume"
+            type="range"
+            min="0"
+            max="100"
+            value={sound.volume}
+            onChange={(e) => sound.change(+e.target.value)}
+          />
         </div>
-      )}
+        {run && !replay && (
+          <div
+            className="corner"
+            onSubmitCapture={(e) => {
+              if (
+                !(e.target as HTMLFormElement).hasAttribute("data-signin") ||
+                !activeStage
+              )
+                return;
+              try {
+                const snapshot = JSON.stringify({
+                  ...run,
+                  turns: run.turns.map((t, i) =>
+                    i === year - 1 ? { ...t, stage: activeStage } : t,
+                  ),
+                });
+                sessionStorage.setItem(
+                  "branch.signin",
+                  JSON.stringify({ snapshot, runId: runId.current }),
+                );
+              } catch {
+                /* Continue to AuthKit even if storage is disabled. */
+              }
+            }}
+          >
+            {saveState === "error" && (
+              <span role="status">Autosave unavailable</span>
+            )}
+            {account}
+          </div>
+        )}
+      </div>
       <AnimatePresence initial={false} mode="sync">
         {view.kind === "landing" && (
           <motion.div
@@ -722,7 +772,7 @@ export default function Journey({
               filter: reduced ? "none" : "blur(6px)",
             }}
           >
-            <p className="ask">What life do you want to see?</p>
+            <h1 className="ask">What life do you want to see?</h1>
             <Composer
               value={prompt}
               set={setPrompt}
@@ -739,7 +789,7 @@ export default function Journey({
                   checked={ground}
                   onChange={(e) => setGround(e.target.checked)}
                 />{" "}
-                Look up real costs and places · Sends this premise to Firecrawl
+                Send my premise to Firecrawl to look up real costs and places.
               </label>
             )}
             {latest && (
@@ -749,8 +799,8 @@ export default function Journey({
             )}
             {!ai && (
               <p className="note">
-                Branch needs a story model. Set STORY_MODEL and its API key,
-                or GEMINI_MODEL with GOOGLE_GENERATIVE_AI_API_KEY.
+                Branch needs a story model. Set STORY_MODEL and its API key, or
+                GEMINI_MODEL with GOOGLE_GENERATIVE_AI_API_KEY.
               </p>
             )}
             {error && (
@@ -761,142 +811,183 @@ export default function Journey({
           </motion.div>
         )}
 
-        {view.kind === "forming" && forming?.reading.story && (!run || pick) ? (
-          <div className="beat" role="status">
-            <h2>{forming.reading.title}</h2>
-            <p className="story">{forming.reading.story}</p>
-          </div>
-        ) : (
-          view.kind === "forming" && (
-            <motion.p
-              key={"forming" + view.note}
-              className="forming-note"
-              role="status"
-              {...fade}
-            >
-              {draft && !pick ? draft : view.note}
-            </motion.p>
-          )
-        )}
-
-        {run && turn && view.kind === "idle" && (
-          <motion.div key={`idle-${year}`} className="beat" {...fade}>
-            <div className="when">
-              <span>
-                Year {year} of {YEARS}
-              </span>
-              <span>{START_YEAR + year - 1}</span>
-              <span>{turn.moment.world.setting}</span>
-            </div>
-            <div className="years" aria-hidden>
-              {Array.from({ length: YEARS }, (_, i) => (
-                <i key={i} className={i < year ? "passed" : ""} />
-              ))}
-            </div>
-            <h2 tabIndex={-1} ref={focusHeading}>
-              {turn.moment.title}
-            </h2>
-            <p className="story" aria-live="polite">
-              {turn.moment.story}
-            </p>
-            {year === 1 && run.recalled && (
-              <p className="note">
-                An echo of a past life shaped this opening.
-              </p>
-            )}
-            <div className="choices">
-              {turn.moment.choices.map((c, i) => (
-                <button
-                  key={i}
-                  aria-keyshortcuts={String.fromCharCode(65 + i)}
-                  onClick={() => play(i)}
-                >
-                  <kbd>{String.fromCharCode(65 + i)}</kbd>
-                  {c.label}
-                </button>
-              ))}
-            </div>
-            <Composer
-              value={custom}
-              set={setCustom}
-              submit={() => custom.trim() && play(custom.trim())}
-              placeholder="Or do something else…"
-              label="Your own action"
-            />
-            {error && (
-              <p className="note error" role="alert">
-                {error}
-              </p>
-            )}
-          </motion.div>
-        )}
-
-        {view.kind === "flash" && (
-          <motion.div
-            key={beat}
-            className="flash-card"
+        {view.kind === "forming" && !run && !forming?.reading.story && (
+          <motion.p
+            key="writing"
+            className="forming-note"
             role="status"
             {...fade}
-            transition={{ duration: reduced ? 0.08 : 0.2 }}
           >
-            <span className="tag">
-              The path not taken · {view.index + 1}/{view.total}
-            </span>
-            <b>{view.choice.label}</b>
-            <p>{view.choice.outcome}</p>
-          </motion.div>
+            {view.note}
+          </motion.p>
         )}
-
-        {run && turn && pick && view.kind === "outcome" && (
-          <motion.div
-            key={`outcome-${year}`}
-            className="beat outcome"
-            {...fade}
-          >
-            <div className="when">
-              <span>You chose</span>
-              <span>{START_YEAR + year - 1}</span>
-              <span>{pick.world.setting}</span>
-            </div>
-            <h2 tabIndex={-1} ref={focusHeading}>
-              {pick.label}
-            </h2>
-            <p className="story" aria-live="polite">
-              {pick.outcome}
-            </p>
-            <div className="deltas">
-              <Delta
-                label="Money"
-                n={pick.cash}
-                format={(n) => money(run, n)}
-              />
-              <Delta
-                label="Health"
-                n={current(run).health - turn.stats.health}
-              />
-              <Delta label="Joy" n={current(run).joy - turn.stats.joy} />
-              <Delta
-                label={run.profile.focus}
-                n={current(run).skill - turn.stats.skill}
-              />
-            </div>
-            <button className="continue" onClick={proceed}>
-              {error
-                ? "Retry next year"
-                : year >= YEARS
-                  ? "See your timeline"
-                  : pendingNext
-                    ? `${START_YEAR + year} is forming…`
-                    : `Continue to ${START_YEAR + year}`}
-            </button>
-            {error && (
-              <p className="note error" role="alert">
-                {error}
-              </p>
-            )}
-          </motion.div>
+        {view.kind === "flash" && run && (
+          <Interlude
+            key={beat}
+            {...view}
+            age={ageAtYear(run.profile.age, year)}
+            year={START_YEAR + year - 1}
+            finish={finishFlash}
+          />
         )}
+        {view.kind !== "landing" &&
+          view.kind !== "flash" &&
+          view.kind !== "ending" &&
+          (run || forming?.reading.story) && (
+            <motion.section
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: reduced ? 0.14 : 0.32 }}
+              key="sheet"
+              className={`sheet ${collapsed ? "collapsed" : ""}`}
+              aria-label="Story"
+            >
+              {run && turn && (
+                <>
+                  <StateLine
+                    run={run}
+                    stats={current(run)}
+                    before={view.kind === "outcome" ? turn.stats : undefined}
+                  />
+                  <button
+                    className="fold"
+                    aria-expanded={!collapsed}
+                    aria-controls="chapter"
+                    aria-label={collapsed ? "Show story" : "Hide story"}
+                    onClick={() => setCollapsed(!collapsed)}
+                  >
+                    {collapsed ? <ChevronUp /> : <ChevronDown />}
+                  </button>
+                </>
+              )}
+              <div key={beat} id="chapter" hidden={collapsed}>
+                {run && turn && view.kind !== "forming" && (
+                  <div className="when">
+                    <span>
+                      Year {year} of {YEARS}
+                    </span>
+                    <span>{START_YEAR + year - 1}</span>
+                    <span>Age {ageAtYear(run.profile.age, year)}</span>
+                    <span>
+                      <MapPin size={16} aria-hidden />
+                      {(pick ?? turn.moment).world.setting}
+                    </span>
+                  </div>
+                )}
+                {view.kind === "forming" && (
+                  <div className="beat">
+                    {forming?.reading.story && (!run || pick) ? (
+                      <>
+                        <h2>{forming.reading.title}</h2>
+                        <p className="story">{forming.reading.story}</p>
+                        <p className="waiting" role="status">
+                          Preparing your choices…
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        {draft && !pick && <p className="story">{draft}</p>}
+                        <p className="waiting" role="status">
+                          {view.note}
+                        </p>
+                      </>
+                    )}
+                  </div>
+                )}
+                {run && turn && view.kind === "idle" && (
+                  <motion.div key={beat} className="beat" {...fade}>
+                    <h2 tabIndex={-1} ref={focusHeading}>
+                      {turn.moment.title}
+                    </h2>
+                    <p className="story" aria-live="polite">
+                      {turn.moment.story}
+                    </p>
+                    {year === 1 && run.recalled && (
+                      <p className="note">
+                        An echo of a past life shaped this opening.
+                      </p>
+                    )}
+                    <div className="decision">
+                      <h3>What will you do?</h3>
+                    </div>
+                    <div
+                      className="choices"
+                      role="group"
+                      aria-label="Choose an action"
+                    >
+                      {turn.moment.choices.map((c, i) => (
+                        <button
+                          key={i}
+                          aria-keyshortcuts={String.fromCharCode(65 + i)}
+                          onPointerEnter={(e) => {
+                            if (e.pointerType === "mouse") sound.play("hover");
+                          }}
+                          onClick={() => play(i)}
+                        >
+                          <kbd>{String.fromCharCode(65 + i)}</kbd>
+                          <span>{c.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <Composer
+                      value={custom}
+                      set={setCustom}
+                      submit={() => custom.trim() && play(custom.trim())}
+                      placeholder="Or do something else…"
+                      label="Your own action"
+                    />
+                    {error && (
+                      <p className="note error" role="alert">
+                        {error}
+                      </p>
+                    )}
+                  </motion.div>
+                )}
 
+                {run && turn && pick && view.kind === "outcome" && (
+                  <motion.div key={beat} className="beat outcome" {...fade}>
+                    <h2 tabIndex={-1} ref={focusHeading}>
+                      You chose “{pick.label}”
+                    </h2>
+                    <p className="story" aria-live="polite">
+                      {pick.outcome}
+                    </p>
+                    <button className="continue" onClick={proceed}>
+                      {error
+                        ? "Retry next year"
+                        : year >= YEARS
+                          ? "See your timeline"
+                          : `Continue to ${START_YEAR + year}`}{" "}
+                      <ArrowRight size={19} />
+                    </button>
+                    {pendingNext && (
+                      <p className="waiting" role="status">
+                        Writing next year’s story…
+                      </p>
+                    )}
+                    <button
+                      className="alternatives"
+                      onClick={async () => {
+                        const id = session.current;
+                        await showPaths(turn.moment.choices, turn.pick);
+                        if (id === session.current)
+                          setView({ kind: "outcome" });
+                      }}
+                    >
+                      <RotateCcw size={16} aria-hidden />
+                      Revisit the paths you didn’t take
+                    </button>
+                    {error && (
+                      <p className="note error" role="alert">
+                        {error}
+                      </p>
+                    )}
+                  </motion.div>
+                )}
+              </div>
+            </motion.section>
+          )}
         {run && view.kind === "ending" && (
           <motion.div
             key="ending"
@@ -907,8 +998,7 @@ export default function Journey({
             role="region"
             {...fade}
             transition={{
-              duration: reduced ? 0.2 : 1.2,
-              delay: reduced ? 0 : 0.8,
+              duration: reduced ? 0.2 : 0.45,
             }}
           >
             <Timeline
@@ -929,6 +1019,7 @@ export default function Journey({
               </button>
             )}
             <Archive
+              saveState={saveState}
               run={run}
               replay={!!replay}
               storage={storage}
@@ -946,6 +1037,6 @@ export default function Journey({
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
+    </main>
   );
 }

@@ -18,16 +18,19 @@ export function Archive({
   storage,
   memory,
   replay,
+  saveState,
 }: {
   run: Run;
   storage: boolean;
   memory: boolean;
   replay: boolean;
+  saveState: "saving" | "saved" | "error";
 }) {
   const [link, setLink] = useState("");
   const [status, setStatus] = useState("");
   const [remember, setRemember] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [sending, setSending] = useState(false);
   async function share() {
     setStatus("Creating link…");
     try {
@@ -43,18 +46,21 @@ export function Archive({
   }
   return (
     <div className="archive">
-      <span>
-        {replay ? "Read-only replay · " : ""}All events are fictional.
-      </span>
+      <span>{replay ? "Read-only replay. " : ""}All events are fictional.</span>
+      {storage && !replay && saveState !== "error" && (
+        <span role="status">
+          {saveState === "saved" ? "Life saved" : "Saving life…"}
+        </span>
+      )}
       {!!run.sources?.length && (
-        <div>
-          Opening sources{" "}
+        <details>
+          <summary>Opening sources</summary>
           {run.sources.map((url, i) => (
             <a key={i} href={url} target="_blank" rel="noreferrer">
               {new URL(url).hostname}{" "}
             </a>
           ))}
-        </div>
+        </details>
       )}
       {storage && !replay && (
         <details>
@@ -64,42 +70,66 @@ export function Archive({
             original prompt stays private. Public links are permanent.
           </p>
           {link ? (
-            <a href={link}>{link}</a>
+            <>
+              <a href={link}>{link}</a>
+              <button
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(link);
+                    setStatus("Link copied.");
+                  } catch {
+                    setStatus("Select the link to copy it manually.");
+                  }
+                }}
+              >
+                Copy link
+              </button>
+            </>
           ) : (
             <button disabled={status === "Creating link…"} onClick={share}>
               Create public read-only link
             </button>
           )}
-          <span role="status">{status}</span>
         </details>
       )}
       {memory && !replay && (
-        <label>
-          <input
-            type="checkbox"
-            checked={remember}
-            disabled={saved}
-            onChange={(e) => setRemember(e.target.checked)}
-          />{" "}
-          Remember my choices across lives with Supermemory
-        </label>
+        <details>
+          <summary>Memory</summary>
+          <label>
+            <input
+              type="checkbox"
+              checked={remember}
+              disabled={saved || sending}
+              onChange={(e) => setRemember(e.target.checked)}
+            />{" "}
+            Remember my choices across lives with Supermemory
+          </label>
+          {remember && !saved && (
+            <button
+              disabled={sending}
+              onClick={() => {
+                setSending(true);
+                setStatus("");
+                void library({
+                  op: "remember",
+                  consent: true,
+                  snapshot: JSON.stringify(run),
+                })
+                  .then(() => setSaved(true))
+                  .catch(() => {
+                    setRemember(false);
+                    setStatus("Couldn’t save your summary. Try again.");
+                  })
+                  .finally(() => setSending(false));
+              }}
+            >
+              {sending ? "Saving…" : "Save choice summary"}
+            </button>
+          )}
+          {saved && <span>Summary sent</span>}
+        </details>
       )}
-      {remember && !saved && (
-        <button
-          onClick={() =>
-            void library({
-              op: "remember",
-              consent: true,
-              snapshot: JSON.stringify(run),
-            })
-              .then(() => setSaved(true))
-              .catch(() => setRemember(false))
-          }
-        >
-          Save choice summary
-        </button>
-      )}
-      {saved && <span>Summary sent</span>}
+      {status && <span role="status">{status}</span>}
     </div>
   );
 }

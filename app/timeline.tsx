@@ -3,12 +3,13 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   START_YEAR,
+  ageAtYear,
   chosen,
-  money,
   type Run,
   type Stats,
 } from "../lib/journey";
 
+import { StateLine } from "./stats";
 import { applyChanges, type Stage } from "../lib/stage";
 
 type Node = {
@@ -21,7 +22,12 @@ type Node = {
   title: string;
   body: string;
   caption?: string;
+  decision?: string;
 };
+function nodeAge(run: Run, node: Node) {
+  return ageAtYear(run.profile.age, node.year + Number(node.kind === "final"));
+}
+
 type Edge = {
   from: string;
   to: string;
@@ -34,7 +40,9 @@ function graph(run: Run) {
     edges: Edge[] = [];
   const n = run.turns.length;
   run.turns.forEach((t, k) => {
+    const pick = chosen(t);
     nodes.push({
+      decision: pick && `You chose “${pick.label}”. ${pick.outcome}`,
       stage: t.stage,
       id: `t${k}`,
       col: k,
@@ -45,7 +53,6 @@ function graph(run: Run) {
       body: t.moment.story,
       caption: t.moment.world.setting,
     });
-    const pick = chosen(t);
     const alts = t.moment.choices
       .map((c, j) => ({ c, j }))
       .filter(({ j }) => t.custom || j !== t.pick);
@@ -119,11 +126,12 @@ export default function Timeline({
   const step = narrow ? 47 : 132,
     lane = narrow ? 65 : 72,
     pad = narrow ? 25 : 44;
-  const across = 5 * lane,
+  const extraLane = nodes.some((node) => node.lane === -2);
+  const across = (extraLane ? 4 : 3) * lane,
     along = (cols - 1) * step + pad * 2;
   const pos = (node: Node) => {
     const a = pad + node.col * step,
-      b = across / 2 + node.lane * lane;
+      b = across / 2 + (node.lane + (extraLane ? 0.5 : 0)) * lane;
     return narrow ? { x: b, y: a } : { x: a, y: b };
   };
   const at = Object.fromEntries(nodes.map((node) => [node.id, pos(node)]));
@@ -144,27 +152,11 @@ export default function Timeline({
   return (
     <div className="timeline">
       <div className="timeline-head">
-        <span className="tag">Your {cols - 1} years</span>
-        <div className="finals">
-          <span>
-            <small>Money</small>
-            {money(run, final.cash)}
-          </span>
-          <span>
-            <small>Health</small>
-            {final.health}
-          </span>
-          <span>
-            <small>Joy</small>
-            {final.joy}
-          </span>
-          <span>
-            <small>{run.profile.focus}</small>
-            {final.skill}
-          </span>
-        </div>
+        <h2>Seven years of choices</h2>
+        <StateLine run={run} stats={final} />
       </div>
       <div className="legend">
+        <p>Select a point to revisit a scene.</p>
         <span>Your path</span>
         <span>Not taken</span>
         {edges.some((e) => e.kind === "merge") && <span>Converged</span>}
@@ -197,7 +189,7 @@ export default function Timeline({
                 role="button"
                 aria-pressed={node.id === focus.id}
                 tabIndex={0}
-                aria-label={`${node.kind === "alt" ? "Not taken" : "Year " + node.year}: ${node.title}`}
+                aria-label={`${node.kind === "alt" ? "Not taken in year " + node.year : node.kind === "final" ? "Ending" : "Year " + node.year}, age ${nodeAge(run, node)}: ${node.title}`}
                 onClick={() => select(node)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
@@ -206,7 +198,7 @@ export default function Timeline({
                   }
                 }}
               >
-                <title>{node.title + " · " + node.caption}</title>
+                <title>{node.title + " in " + node.caption}</title>
                 <circle cx={x} cy={y} r={22} className="hit" />
                 <circle cx={x} cy={y} r={r} />
                 {node.kind !== "alt" && (
@@ -226,15 +218,18 @@ export default function Timeline({
         </svg>
       </div>
       <div className="focus" aria-live="polite">
-        <span className="tag">
+        <span className="caption">
           {focus.kind === "alt"
-            ? `Not taken · ${START_YEAR + focus.year - 1}`
+            ? `A different choice in ${START_YEAR + focus.year - 1}`
             : focus.kind === "final"
-              ? `Where you ended · ${START_YEAR + focus.year}`
-              : `Year ${focus.year} · ${START_YEAR + focus.year - 1}`}
+              ? `Where you ended in ${START_YEAR + focus.year}`
+              : `Year ${focus.year} in ${START_YEAR + focus.year - 1}`}
+          {", age "}
+          {nodeAge(run, focus)}
         </span>
         <b>{focus.title}</b>
         <p>{focus.body}</p>
+        {focus.decision && <p>{focus.decision}</p>}
         {focus.caption && <small>{focus.caption}</small>}
       </div>
     </div>
