@@ -272,6 +272,7 @@ export async function POST(request: Request) {
                   throw Error("validation");
                 return parsed;
               },
+              body.kind === "stage" ? "stage" : "story",
             );
             const result = await refine(parsed);
             send({

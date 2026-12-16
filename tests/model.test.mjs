@@ -83,3 +83,20 @@ test("a stalled primary leaves time for the fallback", async (t) => {
   t.mock.timers.tick(20000);
   assert.equal(await result, fallback);
 });
+
+test("an invalid streamed stage can be replaced by a complete fallback scene", async () => {
+  const calls = [];
+  const scene = await generateWithFallback(
+    primary,
+    new AbortController().signal,
+    async (id, signal, started) => {
+      calls.push(id);
+      started();
+      if (id === primary) throw Error("validation");
+      return { focal: "guitar" };
+    },
+    "stage",
+  );
+  assert.deepEqual(calls, [primary, fallback]);
+  assert.equal(scene.focal, "guitar");
+});

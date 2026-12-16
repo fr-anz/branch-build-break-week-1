@@ -50,6 +50,7 @@ export async function generateWithFallback<T>(
     attempt: AbortSignal,
     started: () => void,
   ) => Promise<T>,
+  kind: "story" | "stage" = "story",
 ): Promise<T> {
   signal.throwIfAborted();
   if (id !== primary) return generate(id, signal, () => {});
@@ -60,11 +61,13 @@ export async function generateWithFallback<T>(
   let streaming = false;
   try {
     return await generate(id, AbortSignal.any([signal, waiting.signal]), () => {
+      // Stage snapshots replace one another. Story drafts may already have
+      // committed a choice or started directing a scene.
+      if (kind === "stage") return;
       streaming = true;
       clearTimeout(timer);
     });
   } catch (error) {
-    // Never splice drafts from two different models into one scene.
     if (signal.aborted || streaming) throw error;
     return generate(fallback, signal, () => {});
   } finally {
