@@ -11,6 +11,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowUp,
+  Clock3,
   RotateCcw,
   Volume2,
   VolumeX,
@@ -61,7 +62,7 @@ const hints = [
 const reasons: Record<number, string> = {
   400: "That couldn't be read. Try rephrasing.",
   403: "The story model isn't available. Check STORY_MODEL and its API key.",
-  429: "Today's Gemini request limit was reached. It resets at midnight UTC.",
+  429: "Branch has reached a daily request limit. Try again after midnight UTC.",
   502: "The story came back incomplete. Try again.",
   504: "The story took too long. Try again.",
 };
@@ -172,6 +173,7 @@ export default function Journey({
   storage?: boolean;
 }) {
   const reduced = useReducedMotion() ?? false;
+  const [showLimits, setShowLimits] = useState(ai && !replay);
   const [prompt, setPrompt] = useState("");
   const [hint, setHint] = useState(0);
   const [run, setRun] = useState<Run | undefined>(replay);
@@ -293,10 +295,10 @@ export default function Journey({
   } | null>(null);
 
   useEffect(() => {
-    if (reduced || view.kind !== "landing" || prompt) return;
+    if (showLimits || reduced || view.kind !== "landing" || prompt) return;
     const id = setInterval(() => setHint((h) => (h + 1) % hints.length), 4200);
     return () => clearInterval(id);
-  }, [reduced, view.kind, Boolean(prompt)]);
+  }, [showLimits, reduced, view.kind, Boolean(prompt)]);
 
   /** Runs one step at a time. `live()` turns false once the player restarts, so stale steps stop. */
   async function guard(fn: (live: () => boolean) => Promise<void>) {
@@ -746,7 +748,29 @@ export default function Journey({
         )}
       </div>
       <AnimatePresence initial={false} mode="sync">
-        {view.kind === "landing" && (
+        {view.kind === "landing" && showLimits && (
+          <section key="limits" className="landing-view" aria-labelledby="limits-title">
+            <div className="limit-notice">
+              <p className="limit-label">
+                <Clock3 size={17} aria-hidden="true" /> Free-tier API limits
+              </p>
+              <h1 className="ask" id="limits-title">Before you begin</h1>
+              <p>
+                Branch uses Gemini’s free API tier to write your story and build
+                each 3D scene. Everyone shares the same pool of requests.
+              </p>
+              <p>
+                If the app is busy, a new year or scene may take longer or fail
+                to load. Wait a minute before trying again. If you see a daily
+                limit message, come back after midnight UTC.
+              </p>
+              <button className="continue" onClick={() => setShowLimits(false)}>
+                Continue to prompt <ArrowRight size={18} aria-hidden="true" />
+              </button>
+            </div>
+          </section>
+        )}
+        {view.kind === "landing" && !showLimits && (
           <motion.div
             key="landing"
             className="landing-view"

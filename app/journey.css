@@ -66,6 +66,30 @@
   );
   padding-block: 76px;
 }
+.limit-notice {
+  width: min(100%, 490px);
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  text-align: center;
+  text-wrap: pretty;
+  color: var(--dim);
+}
+.limit-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--gold);
+  font-size: 14px;
+  font-weight: 600;
+}
+.limit-notice .ask {
+  color: var(--fg);
+  margin: 0;
+}
+.limit-notice .continue {
+  margin-top: 10px;
+}
 .ask {
   font: 400 clamp(30px, 4vw, 48px)/1.15 var(--serif);
   letter-spacing: -0.025em;
