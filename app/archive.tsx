@@ -11,14 +11,14 @@ import { RecapDialog } from "./recap-dialog";
 import { useState } from "react";
 import type { Run } from "../lib/journey";
 
-export async function library<T>(data: object): Promise<T> {
+export async function library<T>(data: object, timeout = 9000): Promise<T> {
   const response = await fetch("/api/library", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
-    signal: AbortSignal.timeout(9000),
+    signal: AbortSignal.timeout(timeout),
   });
-  if (!response.ok) throw Error("Unavailable");
+  if (!response.ok) throw Error(String(response.status));
   return response.json();
 }
 
@@ -93,14 +93,21 @@ export function Archive({
   async function share() {
     setStatus("Creating link…");
     try {
-      const id = await library<string>({
-        op: "share",
-        snapshot: JSON.stringify(run),
-      });
+      const id = await library<string>(
+        { op: "share", snapshot: JSON.stringify(run) },
+        20000,
+      );
       setLink(location.origin + "/l/" + id);
       setStatus("");
-    } catch {
-      setStatus("Couldn’t share. Try again.");
+    } catch (e) {
+      const code = e instanceof Error ? e.message : "";
+      setStatus(
+        code === "422"
+          ? "This life can’t be shared publicly. It stays saved for you."
+          : code === "429"
+            ? "Branch has reached a daily request limit. Try again after midnight UTC."
+            : "Couldn’t share. Try again.",
+      );
     }
   }
   return (

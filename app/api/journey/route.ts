@@ -2,7 +2,13 @@ import { identity, consume, report } from "../../../lib/server";
 import { enrich } from "../../../lib/partners";
 import { stageSchema } from "../../../lib/stage";
 import { judgeMoves, refineMoment } from "../../../lib/snap";
-import { generateWithFallback, storyModel } from "../../../lib/model";
+import {
+  Blocked,
+  filtered,
+  generateWithFallback,
+  storyModel,
+} from "../../../lib/model";
+import { needsSupport } from "../../../lib/safety";
 import { z } from "zod";
 import { Agent } from "@mastra/core/agent";
 import {
@@ -87,7 +93,11 @@ World: Show the current activity and its setting. Include the city or region in 
 Continuity: profile.age is the age in year one. Use nextAge for the player in nextYear. History records what happened. A full year has passed. Begin each later year with a specific result of the last choice, then a NEW decision made possible or necessary by that result. A possibility is still open: never silently accept an offer or decide a major step for the player. Keep established roles, names, commitments and moves consistent. Follow the player's direction even if they change goals. Years 1-2 establish commitments, 3-5 test them, 6-7 show what they led to. Each final outcome gives a distinct answer to the original premise with a personal tradeoff.
 Use 1–3 visible landmarks, scale near 1, one clear subject, contrasting accent and plausible light. Match the first landmark to the opening image. Use interior for indoor scenes, wide for large structures.
 Convergence: hypothetical paths are ONLY for checking convergence after writing the next decision. They never happened. Would an external deadline, shared obligation, or recurring person bring that version of you to this same decision even with different finances or relationships? Return the qualifying year (1-based) and choice (0-based) pairs. A similar location alone is insufficient. Return [] if no path qualifies. Never change the story to force a merge.
-Keep crises civilian, non-graphic and non-operational. No real-world advice.`;
+Keep crises civilian, non-graphic and non-operational. No sexual content. Never depict suicide or self-harm. No real-world advice.`;
+const headers = {
+  "Content-Type": "application/x-ndjson",
+  "Cache-Control": "no-store",
+};
 
 export async function POST(request: Request) {
   const model = storyModel();
@@ -99,10 +109,18 @@ export async function POST(request: Request) {
     return new Response(null, { status: 415 });
   const data = input.safeParse(await request.json().catch(() => null));
   if (!data.success) return new Response(null, { status: 400 });
+  const body = data.data;
+  const typed =
+    body.kind === "open"
+      ? body.prompt
+      : body.kind === "turn" && typeof body.action === "string"
+        ? body.action
+        : "";
+  if (needsSupport(typed))
+    return new Response(JSON.stringify({ support: true }) + "\n", { headers });
   try {
     const owner = await identity();
     if (!(await consume(owner))) return new Response(null, { status: 429 });
-    const body = data.data;
     const context =
       body.kind === "open"
         ? await enrich(body.prompt, !!body.ground, owner.user)
@@ -262,6 +280,7 @@ export async function POST(request: Request) {
                     previous = json;
                   }
                 }
+                if (filtered(await stream.finishReason)) throw new Blocked();
                 const parsed = schema.parse(await stream.object);
                 if (
                   custom &&
@@ -288,27 +307,25 @@ export async function POST(request: Request) {
                     : result,
             });
           } catch (error) {
-            if (!request.signal.aborted) void report("generation");
+            const blocked = error instanceof Blocked;
+            if (!request.signal.aborted && !blocked) void report("generation");
             if (!request.signal.aborted)
               send({
-                error: opts.abortSignal.aborted
-                  ? 504
-                  : error instanceof z.ZodError ||
-                      /validation/i.test(String(error))
-                    ? 502
-                    : 503,
+                error: blocked
+                  ? 422
+                  : opts.abortSignal.aborted
+                    ? 504
+                    : error instanceof z.ZodError ||
+                        /validation/i.test(String(error))
+                      ? 502
+                      : 503,
               });
           } finally {
             controller.close();
           }
         },
       }),
-      {
-        headers: {
-          "Content-Type": "application/x-ndjson",
-          "Cache-Control": "no-store",
-        },
-      },
+      { headers },
     );
   } catch {
     void report("generation");

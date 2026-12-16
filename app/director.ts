@@ -39,6 +39,7 @@ export async function stream<T>(
     buffer = lines.pop()!;
     for (const line of lines) {
       const event = JSON.parse(line);
+      if (event.support) throw "support";
       if (event.error) throw event.error;
       if (event.result) return event.result;
       if (event.partial) partial(event.partial);

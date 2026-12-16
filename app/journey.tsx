@@ -59,13 +59,32 @@ const hints = [
   "I'm 35, burned out in Berlin, and I just inherited a vineyard in Portugal",
   "I'm 17 and my band just went viral overnight",
 ];
-const reasons: Record<number, string> = {
+const reasons: Record<string, string> = {
   400: "That couldn't be read. Try rephrasing.",
   403: "The story model isn't available. Check STORY_MODEL and its API key.",
+  422: "Branch can't write that story. Try a different direction.",
   429: "Branch has reached a daily request limit. Try again after midnight UTC.",
   502: "The story came back incomplete. Try again.",
   504: "The story took too long. Try again.",
+  support:
+    "It sounds like you might be going through something really hard. You don't have to face it alone. If you are thinking about suicide or self-harm, please reach out now: in the US, call or text 988. Elsewhere, find a free, confidential helpline at",
 };
+function Alert({ text }: { text: string }) {
+  return (
+    <p className="note error" role="alert">
+      {text}
+      {text === reasons.support && (
+        <>
+          {" "}
+          <a href="https://findahelpline.com" target="_blank" rel="noreferrer">
+            findahelpline.com
+          </a>
+          .
+        </>
+      )}
+    </p>
+  );
+}
 
 type Opening = {
   sources?: string[];
@@ -85,7 +104,7 @@ async function post<T>(
   } catch (code) {
     if (code === 502 && retry) return post<T>(payload, signal, partial, false);
     throw Error(
-      reasons[Number(code)] ?? "The story couldn't continue. Try again.",
+      reasons[String(code)] ?? "The story couldn't continue. Try again.",
     );
   }
 }
@@ -812,11 +831,7 @@ export default function Journey({
                 STORY_MODEL with its provider’s API key.
               </p>
             )}
-            {error && (
-              <p className="note error" role="alert">
-                {error}
-              </p>
-            )}
+            {error && <Alert text={error} />}
           </motion.div>
         )}
 
@@ -946,11 +961,7 @@ export default function Journey({
                       placeholder="Or do something else…"
                       label="Your own action"
                     />
-                    {error && (
-                      <p className="note error" role="alert">
-                        {error}
-                      </p>
-                    )}
+                    {error && <Alert text={error} />}
                   </motion.div>
                 )}
 
@@ -987,11 +998,7 @@ export default function Journey({
                       <RotateCcw size={16} aria-hidden />
                       Revisit the paths you didn’t take
                     </button>
-                    {error && (
-                      <p className="note error" role="alert">
-                        {error}
-                      </p>
-                    )}
+                    {error && <Alert text={error} />}
                   </motion.div>
                 )}
               </div>

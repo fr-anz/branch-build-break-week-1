@@ -9,6 +9,19 @@ const keys: Record<string, string> = {
 const primary = "google/gemini-3.5-flash-lite";
 const fallback = "google/gemini-3.1-flash-lite";
 
+const safetySettings = [
+  "HARM_CATEGORY_HATE_SPEECH",
+  "HARM_CATEGORY_DANGEROUS_CONTENT",
+  "HARM_CATEGORY_HARASSMENT",
+  "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+].map((category) => ({ category, threshold: "BLOCK_MEDIUM_AND_ABOVE" }));
+
+export class Blocked extends Error {
+  name = "Blocked";
+}
+export const filtered = (finishReason: unknown) =>
+  /content.?filter/i.test(String(finishReason));
+
 export function storyModel() {
   const id =
     process.env.STORY_MODEL?.trim() ||
@@ -24,18 +37,31 @@ export function storyModel() {
       (e) => e === process.env.STORY_REASONING,
     ) ?? "low";
   const providerOptions:
-    | Record<string, Record<string, string | Record<string, string | number>>>
+    | Record<
+        string,
+        Record<
+          string,
+          | string
+          | Record<string, string | number>
+          | Record<string, string>[]
+        >
+      >
     | undefined =
     provider === "openrouter"
       ? { openrouter: { reasoning: { effort } } }
-      : provider === "google" && /flash/i.test(name)
+      : provider === "google"
         ? {
             google: {
-              thinkingConfig: !/gemini-3/i.test(name)
-                ? { thinkingBudget: 0 }
-                : {
-                    thinkingLevel: /flash-lite/i.test(name) ? "minimal" : "low",
-                  },
+              safetySettings,
+              ...(/flash/i.test(name) && {
+                thinkingConfig: !/gemini-3/i.test(name)
+                  ? { thinkingBudget: 0 }
+                  : {
+                      thinkingLevel: /flash-lite/i.test(name)
+                        ? "minimal"
+                        : "low",
+                    },
+              }),
             },
           }
         : undefined;
@@ -68,7 +94,7 @@ export async function generateWithFallback<T>(
       clearTimeout(timer);
     });
   } catch (error) {
-    if (signal.aborted || streaming) throw error;
+    if (signal.aborted || streaming || error instanceof Blocked) throw error;
     return generate(fallback, signal, () => {});
   } finally {
     clearTimeout(timer);

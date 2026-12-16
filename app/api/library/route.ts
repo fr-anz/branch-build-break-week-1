@@ -1,12 +1,14 @@
 import { z } from "zod";
 import {
   identity,
+  consume,
   mutation,
   query,
   report,
   localBackend,
 } from "../../../lib/server";
 import { decode, MAX_BYTES } from "../../../lib/library";
+import { reviewShare } from "../../../lib/safety";
 const snapshot = z.string().max(MAX_BYTES);
 const input = z.discriminatedUnion("op", [
   z.object({ op: z.literal("latest") }),
@@ -41,6 +43,16 @@ export async function POST(request: Request) {
     }
     if (!db || (!user && !localBackend))
       return new Response(null, { status: 403 });
+    if (data.op === "share") {
+      if (!(await consume({ db, guest, user })))
+        return new Response(null, { status: 429 });
+      const signal = AbortSignal.any([
+        request.signal,
+        AbortSignal.timeout(15000),
+      ]);
+      if (!(await reviewShare(run, signal)))
+        return new Response(null, { status: 422 });
+    }
     const { op, ...args } = data;
     const result =
       op === "latest"
