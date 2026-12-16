@@ -49,7 +49,7 @@ const hints = [
 ];
 const reasons: Record<number, string> = {
   400: "That couldn't be read. Try rephrasing.",
-  403: "Gemini isn't available. Check GOOGLE_GENERATIVE_AI_API_KEY and GEMINI_MODEL.",
+  403: "The story model isn't available. Check STORY_MODEL and its API key.",
   429: "Today's Gemini request limit was reached. It resets at midnight UTC.",
   502: "The story came back incomplete. Try again.",
   504: "The story took too long. Try again.",
@@ -749,8 +749,8 @@ export default function Journey({
             )}
             {!ai && (
               <p className="note">
-                Branch needs Gemini. Set GOOGLE_GENERATIVE_AI_API_KEY and
-                GEMINI_MODEL.
+                Branch needs a story model. Set STORY_MODEL and its API key,
+                or GEMINI_MODEL with GOOGLE_GENERATIVE_AI_API_KEY.
               </p>
             )}
             {error && (

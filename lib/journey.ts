@@ -20,7 +20,7 @@ export const choiceSchema = z.object({
     "Max 90 characters. An action in second person imperative, e.g. 'Sign the lease'",
   ),
   outcome: text(260).describe(
-    "Max 260 characters. What concretely happens over the next year if chosen",
+    "One vivid sentence under 160 characters. What concretely happens over the next year if chosen",
   ),
   cash: z
     .number()
@@ -35,8 +35,8 @@ export const choiceSchema = z.object({
 });
 export const momentSchema = z.object({
   title: text(60),
-  story: text(420).describe(
-    "Max 420 characters. Second person, present tense, vivid. Ends on a hard decision",
+  story: text(650).describe(
+    "3-5 sentences, 300-550 characters. Second person, present tense, concrete. Ends on the pressure, not a question",
   ),
   token: text(40).describe(
     "Persistent small physical keepsake noun, unchanged across years",
@@ -155,7 +155,7 @@ export function cleanMoment(
   return {
     token: cut(m.token || "Notebook", 40),
     title: cut(m.title, 60),
-    story: cut(m.story, 420),
+    story: cut(m.story, 650),
     world: cleanWorld(m.world),
     choices: m.choices.slice(0, 3).map((c) => cleanChoice(c, m.world)),
     converges,

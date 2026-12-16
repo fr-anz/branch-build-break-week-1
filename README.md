@@ -8,6 +8,7 @@ Use Node 26 and npm. Run `npm ci`, then put the two required settings in an untr
 
 - `GOOGLE_GENERATIVE_AI_API_KEY` authenticates Gemini.
 - `GEMINI_MODEL` is the model ID without the provider prefix. Choose a Gemini model that supports streamed structured output.
+- Optionally, `STORY_MODEL` overrides it with `provider/model`, either `google/…` or `openrouter/…` (with `OPENROUTER_API_KEY`). `STORY_REASONING` sets OpenRouter reasoning effort (`minimal`, `low`, `medium`, `high`; default `low`). The model must return valid structured output for Branch's schemas.
 
 Run `npm run dev` for Gemini alone and open [localhost](http://localhost:3000). Without Convex, the current life lives in the page and request counts reset on server restart. If a Convex URL is configured, its backend must be running.
 
@@ -22,6 +23,7 @@ For autosave and public replay, run `npm run local` and open [Branch](http://127
 | Supermemory | With WorkOS and `SUPERMEMORY_API_KEY`, opt in at the end and confirm to send a short summary of your decisions. Later openings can use relevant memories as context and show a note. |
 | Firecrawl | Set `FIRECRAWL_API_KEY`. After typing a premise, opt in to send it to search for prices, places or salaries. The timeline lists available sources. Story events are fictional. |
 | Sentry | Set `NEXT_PUBLIC_SENTRY_DSN` to enable filtered browser and server error events. Replay pages suppress browser reports. |
+| SubQ Snap | Set `SUBQ_API_KEY`. After each generated year, one Snap request (about 0.6 s, 2.5 s timeout) checks whether each outcome moves you somewhere new and which environment it ends in, adding or removing scene relocations. On later years it also decides which untaken paths would converge on the new moment. Story text, choices and untaken outcomes are sent to SubQ. If Snap is off or fails, Gemini's scene changes and merges are kept. |
 
 Mastra streams the story and a separate stage description from Gemini. The lightweight scene stays playable when detailed staging fails. See [Realm assets](public/realm/ASSETS.md) for licensed models. The [Realm lab](http://127.0.0.1:3187/realm-lab) previews scenes without generation.
 
