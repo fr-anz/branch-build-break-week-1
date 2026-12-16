@@ -6,8 +6,8 @@ import { staging } from "./staging";
 import { compose } from "./art";
 
 const fragmentShader = `
-uniform sampler2D frame,previous;
-uniform float quality,fade,spectral,end,forming,time,energy;
+uniform sampler2D frame;
+uniform float spectral,end,forming,time,energy;
 uniform vec3 tint;
 varying vec2 uv0;
 void main(){
@@ -15,14 +15,7 @@ void main(){
  float r=length(q);
  vec2 uv=uv0+spectral*.004*sin(uv0.y*68.+time*14.)*vec2(1.,0.);
  vec3 c=texture2D(frame,uv).rgb;
- vec3 halo=vec3(0.);
- for(int i=0;i<8;i++){
- if(quality<.8 && i>=3) break;
- float a=float(i)*2.39996;
- vec2 offset=vec2(cos(a),sin(a))*(.002+.002*float(i));
- halo+=max(texture2D(frame,uv+offset).rgb-.62,0.);
- }
- c=pow(c+halo*.17,vec3(.455));
+ c=pow(c,vec3(.455));
  c=smoothstep(vec3(-.06),vec3(1.08),c)*.65+c*.35;
  c+=.018*(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5);
  float l=dot(c,vec3(.299,.587,.114));
@@ -37,7 +30,7 @@ void main(){
  }}
  c*=1.-.72*r*r;
  c*=1.-end*(.72-.58*smoothstep(.19,.67,r));
- gl_FragColor=vec4(mix(texture2D(previous,uv0).rgb,c,fade),1.);
+ gl_FragColor=vec4(c,1.);
 }`;
 const clamp = T.MathUtils.clamp;
 function start(
@@ -45,7 +38,7 @@ function start(
   gl: WebGL2RenderingContext,
   read: () => RealmProps,
 ) {
-  const actors = staging(() => {
+  const actors = staging(canvas.parentElement!, () => {
     dirty = true;
   });
   let stageKey = "",
@@ -57,12 +50,8 @@ function start(
     screen = new T.OrthographicCamera(-1, 1, 1, -1, 0, 2);
   const frame = new T.WebGLRenderTarget(1, 1, { samples: 2 });
   frame.texture.colorSpace = T.SRGBColorSpace;
-  const previous = new T.FramebufferTexture(1, 1);
   const u = {
     frame: { value: frame.texture },
-    previous: { value: previous },
-    quality: { value: 1 },
-    fade: { value: 1 },
     spectral: { value: 0 },
     end: { value: 0 },
     forming: { value: 1 },
@@ -154,7 +143,6 @@ function start(
       : -Math.min(0.56, 530 / width);
     camera.projectionMatrix.elements[9] = portrait ? -0.57 : -0.055;
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-    u.quality.value = ratio;
     const scale = Math.min(
       devicePixelRatio,
       ratio,
@@ -165,11 +153,6 @@ function start(
     renderer.setSize(W, H, false);
     frame.samples = ratio < 0.8 ? 0 : 2;
     frame.setSize(W, H);
-    previous.dispose();
-    previous.image.width = W;
-    previous.image.height = H;
-    previous.needsUpdate = true;
-    u.fade.value = 1;
     elapsed = 10;
   }
   const observer = new ResizeObserver(resize);
@@ -177,7 +160,6 @@ function start(
   resize();
   const aim = new T.Vector3(),
     target = new T.Vector3();
-  // Keep the last composited frame available even when a replay interrupts a dissolve.
   function tick(now: number) {
     const delta = Math.max(0, (now - last) / 1000);
     const dt = Math.min(delta, 0.1);
@@ -201,15 +183,11 @@ function start(
         : JSON.stringify([props.world, Boolean(props.stage)]);
     const staged =
       lastProps === props ? stageKey : (JSON.stringify(props.stage) ?? "");
+    const priorStage = stageKey;
     lastProps = props;
     const id = beat + phase + next;
     const changed = key !== id;
     if (changed) {
-      if (!first) {
-        // Redraw into the cleared back buffer only when a new transition begins.
-        renderer.render(quad, screen);
-        renderer.copyFramebufferToTexture(previous);
-      }
       duration = still
         ? 0.15
         : phase === "flash"
@@ -252,24 +230,16 @@ function start(
       }
       world = props.world;
     }
+    actors.overlay.hidden =
+      !props.stage || phase === "ending" || phase === "flash";
     if (art && props.stage && (changed || stageKey !== staged)) {
-      actors.set(
-        art.scene,
-        props.stage,
-        props.base ?? props.stage,
-        beat,
-        now / 1000,
-      );
+      actors.set(art.scene, props.stage, now / 1000);
       stageKey = staged;
     }
     if (!changed) elapsed += delta;
     u.time.value += still ? 0 : dt;
     const t = u.time.value,
       fade = T.MathUtils.smoothstep(elapsed, 0, duration);
-    u.fade.value =
-      props.stage && phase !== "ending"
-        ? T.MathUtils.smoothstep(elapsed, 0, 0.24)
-        : fade;
     u.end.value = +(phase === "ending");
     u.spectral.value = +(phase === "flash");
     u.forming.value = world
@@ -298,7 +268,8 @@ function start(
           : ([1, 1, 1] as const),
     );
     renderer.shadowMap.autoUpdate = ratio >= 0.8;
-    renderer.shadowMap.needsUpdate = changed || fade < 1 || first;
+    renderer.shadowMap.needsUpdate =
+      changed || fade < 1 || first || staged !== priorStage;
     renderer.setRenderTarget(frame);
     if (art && world) {
       const [dist, height] = {
@@ -344,19 +315,21 @@ function start(
           : 1 - Math.exp(-dt * (phase === "flash" ? 14 : ending ? 1.45 : 4));
       if (props.stage) {
         const shot = props.stage.shot;
+        // Fit the whole cast in the part of the frustum clear of the story panel.
+        const available =
+          camera.aspect * (1 - Math.abs(camera.projectionMatrix.elements[8]));
+        const fit = (actors.span * 1.34) / available;
         const range =
-          { close: 5.55, street: 6.6, wide: 8, aerial: 9 }[shot] *
-          zoom *
           Math.max(
-            1,
-            (props.stage.actors.length >= 4 ? 1.04 : 0.91) / camera.aspect,
+            { close: 5.55, street: 6.6, wide: 8, aerial: 9 }[shot],
+            fit,
           ) *
-          (props.stage.actors.length >= 4 ? 1.25 : 1) *
+          zoom *
           (ending ? 1.8 : 1);
         target
           .set(
             Math.sin(orbit) * range,
-            (shot === "aerial" ? 8 : shot === "wide" ? 3.65 : 2.44) +
+            (shot === "aerial" ? 8 : shot === "wide" ? 3.65 : 2.98) +
               pitch * range,
             Math.cos(orbit) * range,
           )
@@ -421,7 +394,6 @@ function start(
     art?.dispose();
     quad.geometry.dispose();
     quad.material.dispose();
-    previous.dispose();
     frame.dispose();
     renderer.dispose();
   };

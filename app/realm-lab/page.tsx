@@ -279,16 +279,7 @@ export default function Lab() {
                 ]
               : []),
           ],
-          props: [
-            {
-              id: "token",
-              noun: index ? "Contract" : "Notebook",
-              relation: "held_by",
-              anchor: "you",
-            },
-            ...props.slice(0, step ? 5 : Math.max(0, count - 1)),
-          ],
-          token: "token",
+          props: props.slice(0, step ? 5 : Math.max(0, count - 1)),
           shot: item ? "wide" : "street",
           focal: item ? "sample" : "you",
         },
@@ -316,14 +307,6 @@ export default function Lab() {
         : [
             { op: "actor", id: "you", action: "celebrate" },
             { op: "actor", id: name, action: "give", target: "you" },
-            {
-              op: "transform",
-              id: "token",
-              color: "#eab850",
-              state: "Signed",
-              anchor: name,
-              relation: "held_by",
-            },
             {
               op: "add",
               id: "award",

@@ -61,7 +61,7 @@ Introduced the seven-year Gemini journey, Three.js Realm, alternate flashes
 and timeline tree (`lib/journey.ts`, `app/realm/index.tsx`, `app/timeline.tsx`).
 
 ### 2026-12-16 - working tree
-Retired the older games. Added staged scenes, persistent keepsakes, location changes and CC0 furniture
+Retired the older games. Added staged scenes, location changes and CC0 furniture
 (`lib/stage.ts`, `app/realm/staging.ts`, `public/realm/ASSETS.md`).
 Verified two seven-year Gemini runs, local Convex autosave, guest isolation, resume and read-only replay
 (`convex/journeys.ts`, `app/journey.tsx`, `app/l/[id]/page.tsx`).

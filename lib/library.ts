@@ -71,7 +71,12 @@ export function decode(snapshot: string, share = false): Run {
     new TextEncoder().encode(snapshot).length > MAX_BYTES
   )
     throw Error("Too large");
-  const run = snapshotSchema.parse(JSON.parse(snapshot));
+  // Older saves stored a persistent object alongside the ordinary scene props.
+  const run = snapshotSchema.parse(JSON.parse(snapshot, (key, value) => {
+    if (key === "stage" && typeof value?.token === "string" && Array.isArray(value.props))
+      value.props = value.props.filter((p: {id?: string}) => p?.id !== value.token);
+    return value;
+  }));
   if (share && !finished(run)) throw Error("Incomplete");
   return run;
 }

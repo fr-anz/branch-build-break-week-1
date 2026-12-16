@@ -84,12 +84,12 @@ export function compose(w: World, previous?: T.Scene, staged = false) {
   scene.add(
     sun,
     new T.HemisphereLight(
-      sea ? "#5febff" : night ? "#adbfff" : "#ffeedd",
+      sea ? "#5febff" : night && !room ? "#adbfff" : "#ffeedd",
       ground,
       room ? 1.7 : night ? 0.87 : 1.55,
     ),
   );
-  const lamp = new T.PointLight(accent, room ? 95 : 55, 14);
+  const lamp = new T.PointLight(room ? mix(accent, "#ffdfaf", 0.56) : accent, room ? 65 : 55, 14);
   lamp.position.set(2, 3, 3);
   scene.add(lamp);
   const clock = { value: 0 };
@@ -483,6 +483,7 @@ export function compose(w: World, previous?: T.Scene, staged = false) {
     if (w.landmarks[0].kind === "stadium" && Math.abs(x) < 7 && Math.abs(z) < 6)
       continue;
     if (room || b === "coast" || wet) break;
+    if (staged && Math.abs(x)<5 && Math.abs(z)<4) continue;
     if (city)
       box(
         x,
@@ -530,16 +531,31 @@ export function compose(w: World, previous?: T.Scene, staged = false) {
       }
     }
     for (const y of [1, 4, 7]) box(0, y, -5.76, 29, 0.16, 0.3, steel);
+    if (/izakaya|caf[eé]|restaurant|bistro|pub|ramen/i.test(w.setting)) {
+      // Bottles and crockery on the back bar, clear of the stage.
+      for (const y of [1.3, 2.25]) {
+        box(0, y, -5.44, 7.2, .1, .52, steel);
+        for (let i=-9; i<=9; i++) {
+          const x = i * .36;
+          const color = [leaf, glow, light, steel][(i+9)%4];
+          add("tube", x, y+.24, -5.4, .18, .38, .18, color);
+          add("tube", x, y+.5, -5.4, .08, .14, .08, color);
+          add("tube", x, y+.23, -5.4, .184, .13, .184, "#eddbbd");
+        }
+      }
+    }
     for (const x of [-8, 8]) {
       box(x, 4, 0, 0.4, 8, 16, ground);
       for (let j = 0; j < 6; j++) box(x * 0.92, j, -2, 0.9, 0.16, 7, steel);
     }
     for (let i = -4; i <= 4; i++) {
-      box(i * 2, 7, 0, 0.32, 0.5, 18, steel);
+      box(i * 1.7, 7, 0, 0.32, 0.5, 18, steel);
+      const bulb = 5 + 0.6 * Math.cos(i);
+      box(i * 1.7, (7 + bulb) / 2, -3, 0.035, 7 - bulb, 0.035, steel);
       add(
         "ball",
         i * 1.7,
-        5 + 0.6 * Math.cos(i),
+        bulb,
         -3,
         0.46,
         0.62,
@@ -550,8 +566,8 @@ export function compose(w: World, previous?: T.Scene, staged = false) {
         true,
       );
     }
-    box(0, 0.04, 2, 8, 0.04, 4, accent);
-    box(0, 0.07, 2, 7.6, 0.03, 3.6, base);
+    if(!staged) box(0, 0.04, 2, 8, 0.04, 4, accent);
+    if(!staged) box(0, 0.07, 2, 7.6, 0.03, 3.6, base);
   } else {
     group = "skyline";
     for (let i = 0; i < 105; i++) {
@@ -570,6 +586,14 @@ export function compose(w: World, previous?: T.Scene, staged = false) {
     }
     place(0, 0, 0);
     group = "land";
+    if(city && staged){
+      for(let i=0;i<12;i++)box(i*.68-3.74,.009,-3,.38,.014,2.1,"#dfdfd2");
+      for(const x of [-3.1,3.1]){
+        box(x,.012,1,.085,.02,7,"#eda847");
+        box(x,1.66,-4.4,.09,3.32,.09,steel);
+        neon(x,3.32,-4.4,.87,.12,.32);
+      }
+    }
     if (city)
       for (const x of [-5, 5]) {
         box(x, 0.025, 0, 0.12, 0.03, 68, light);
@@ -1209,7 +1233,7 @@ export function compose(w: World, previous?: T.Scene, staged = false) {
         m.rotation.z = 0.07 * Math.sin(t * 2);
       }
       clock.value = t;
-      lamp.intensity = (room ? 95 : 55) * (1 + 0.05 * Math.sin(t * 4));
+      lamp.intensity = (room ? 65 : 55) * (1 + 0.05 * Math.sin(t * 4));
       for (const mesh of moving) {
         const i = Number(mesh.name[5]);
         mesh.position.y =

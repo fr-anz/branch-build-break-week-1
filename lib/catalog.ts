@@ -1,5 +1,16 @@
 // Dimensions in metres. The renderer fits each local model to this envelope.
 export const catalogue = {
+  produce: [.75,.29,.45,"fresh produce|produce basket|vegetables?|tomatoes|fruit basket"],
+  rows: [3.5, .52, 2.3, "crop rows?|tilled (?:soil|earth|rows?)|seedbeds?|vegetable beds?|crops?|furrows?|rows of (?:crops|seedlings)"],
+  seeds: [.47,.6,.42,"(?:seed|grain|fertilizer) (?:sack|bag)|sack of seeds|seeds"],
+  rake: [.48,1.43,.14,"rake|hoe"],
+  irrigation: [2.4,.25,.24,"irrigation(?: pipe| system)?|water pipe"],
+  whiteboard: [2.2,1.82,.58,"whiteboard|blackboard|chalkboard"],
+  hospital_bed: [2.12,1.12,1,"hospital bed|patient bed|medical bed"],
+  mic_stand: [.48,1.58,.48,"microphone stand|mic stand"],
+  workbench: [2,.94,.88,"workbench|work bench"],
+  classroom: [1.95,.95,1.24,"classroom seats|school desks|student desks"],
+  platform: [3.6,.34,1.7,"stage|podium|platform"],
   car_suv: [4.4, 1.8, 1.95, "suv|4x4|jeep|land cruiser|crossover"],
   truck: [5, 2.4, 2, "truck|lorry|pickup|van|bus|ambulance"],
   car: [4, 1.45, 1.8, "sedan|taxi|car|vehicle"],
@@ -69,14 +80,14 @@ export const catalogue = {
   compass: [0.32, 0.36, 0.11, "compass|timepiece|pocket watch|stopwatch"],
   key: [0.16, 0.32, 0.05, "key|keys"],
   medal: [0.28, 0.4, 0.08, "medal|pendant|coin|locket|charm|watch|keyring"],
-  trophy: [0.36, 0.58, 0.34, "cup|trophy|award"],
+  trophy: [0.36, 0.58, 0.34, "trophy|award|championship cup"],
   ball: [0.38, 0.38, 0.38, "ball|basketball|football|soccer|volleyball"],
   hoop: [1.55, 3.4, 1, "hoop|backboard"],
   hammer: [0.38, 0.6, 0.16, "hammer|tool|wrench|pickaxe"],
   pick: [0.16, 0.19, 0.03, "plectrum|guitar pick"],
   microphone: [0.17, 0.52, 0.17, "microphone|mic"],
   amp: [0.85, 0.78, 0.4, "amplifier|amp|speaker"],
-  mug: [0.23, 0.23, 0.19, "mug|coffee|tea"],
+  mug: [0.23, 0.23, 0.19, "mug|coffee|tea|cup"],
   guitar: [0.5, 1.35, 0.18, "guitar|bass|violin"],
   sign: [1.8, 1.7, 0.18, "sign|board|poster|banner|billboard|plaque"],
   lamp: [0.55, 1.75, 0.55, "lamp|floor light"],
@@ -105,7 +116,7 @@ const patterns = Object.entries(catalogue).map(
   ([id, d]) =>
     [id as Model, new RegExp("\\b(?:" + d[3] + ")s?\\b", "i")] as const,
 );
-export function matchNoun(noun: string, category = "", catalog = "") {
+export function matchNoun(noun: string, category = "", catalog = ""): {model: Model | "unknown"; label: boolean} {
   // In a compound noun the last matching word usually names the object.
   const text = noun.replaceAll("_", " ");
   let exact: Model | undefined,
@@ -121,7 +132,7 @@ export function matchNoun(noun: string, category = "", catalog = "") {
   return {
     model:
       exact ??
-      (Object.hasOwn(categories, category) ? categories[category] : "crate"),
+      (Object.hasOwn(categories, category) ? categories[category] : "unknown"),
     label:
       !exact || ["sign", "shop", "stall", "letter", "monitor"].includes(exact),
   };

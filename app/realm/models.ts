@@ -1,7 +1,7 @@
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { matchNoun } from "../../lib/catalog";
-import type { Stage, Prop } from "../../lib/stage";
+import { grip, type Stage, type Prop } from "../../lib/stage";
 
 const dark = "#242638",
   white = "#f9eacf",
@@ -19,47 +19,6 @@ export function workshop() {
     capsule: new T.CapsuleGeometry(0.35, 0.3, 3, 10),
   };
   const materials = new Map<string, T.MeshStandardMaterial>();
-  const labels = new Map<string, T.SpriteMaterial>();
-  function label(
-    root: T.Group,
-    text: string,
-    y: number,
-    accent = false,
-    width = 1,
-  ) {
-    const key = text + accent;
-    let material = labels.get(key);
-    if (!material) {
-      const canvas = document.createElement("canvas");
-      canvas.width = 512;
-      canvas.height = 96;
-      const ctx = canvas.getContext("2d")!;
-      ctx.font = "600 48px system-ui";
-      ctx.textAlign = "center";
-      const w = Math.min(ctx.measureText(text).width + 62, 510);
-      ctx.fillStyle = accent ? "#14595df2" : "#111827d9";
-      ctx.beginPath();
-      ctx.roundRect(256 - w / 2, 4, w, 88, 40);
-      ctx.fill();
-      ctx.fillStyle = accent ? "#a8fff1" : "#fff5df";
-      ctx.fillText(text, 256, 64, 454);
-      const map = new T.CanvasTexture(canvas);
-      map.colorSpace = T.SRGBColorSpace;
-      material = new T.SpriteMaterial({
-        map,
-        depthWrite: false,
-        depthTest: false,
-        fog: false,
-      });
-      labels.set(key, material);
-    }
-    const sprite = new T.Sprite(material);
-    sprite.position.y = y;
-    sprite.scale.set(2.25 * width, 0.422 * width, 1);
-    sprite.renderOrder = 5;
-    root.add(sprite);
-    return sprite;
-  }
   function tools(root: T.Group) {
     function add(
       shape: keyof typeof geometry,
@@ -124,13 +83,13 @@ export function workshop() {
       Object.entries(named).find(([key]) =>
         p.noun.toLowerCase().includes(key),
       )?.[1] ??
-      (p.id === stage.token ? gold : "#298c99");
+      "#298c99";
     const sides = [-1, 1];
     function cross() {
       box(0, 0.62, 0.515, 0.33, 0.09, 0.04, red);
       box(0, 0.62, 0.515, 0.09, 0.32, 0.04, red);
     }
-    if (custom?.parts.length)
+    if (custom?.parts.length && m === "unknown")
       for (const part of custom.parts) {
         const [x, y, z] = part.position,
           [w, h, d] = part.size;
@@ -496,6 +455,130 @@ export function workshop() {
           for (const i of sides) box(i * 0.47, 0.5, 0, 0.06, 1, 0.4, wood);
           for (const i of [0, 1, 2, 3]) box(0, i / 3, 0, 1, 0.04, 0.4, wood);
           break;
+        case "rows":
+          box(0, 0.03, 0, 3.5, 0.06, 2.3, "#593622");
+          for (let i = -2; i <= 2; i++) {
+            const x = i * 0.68;
+            box(x, 0.11, 0, 0.52, 0.17, 2.26, i % 2 ? "#884931" : "#945638");
+            for (let j = -2; j <= 2; j++) {
+              const z = j * 0.44;
+              for (const side of sides)
+                ball(
+                  x + 0.077 * side,
+                  0.29,
+                  z,
+                  0.15,
+                  0.32,
+                  0.19,
+                  (i + j) % 2 ? "#6fa62e" : "#4f922b",
+                  -0.75 * side,
+                );
+              ball(x, 0.34, z, 0.13, 0.34, 0.13, "#a6c843");
+            }
+          }
+          break;
+        case "produce":
+          box(0, 0.06, 0, 0.75, 0.12, 0.45, wood);
+          for (let i = -2; i <= 2; i++)
+            for (let j = -1; j <= 1; j++)
+              ball(
+                i * 0.144,
+                0.17,
+                j * 0.14,
+                0.15,
+                0.17,
+                0.15,
+                i < 0 ? red : i === 0 ? "#efa12a" : "#73ac42",
+              );
+          break;
+        case "seeds":
+          ball(0, 0.27, 0, 0.47, 0.56, 0.42, "#dbb579");
+          tube(0, 0.49, 0, 0.15, 0.08, 0.15, wood);
+          add("cone", 0, 0.565, 0, 0.21, 0.12, 0.21, "#e3c790", Math.PI);
+          box(0, 0.27, 0.201, 0.23, 0.21, 0.025, white);
+          for (const i of sides)
+            ball(
+              i * 0.036,
+              0.28,
+              0.222,
+              0.059,
+              0.128,
+              0.024,
+              "#4e8439",
+              -0.55 * i,
+            );
+          break;
+        case "rake":
+          tube(0, 0.77, 0, 0.046, 1.39, 0.046, "#cc925a");
+          box(0, 0.115, 0, 0.48, 0.05, 0.07, dark);
+          for (let i = -3; i <= 3; i++)
+            box(i * 0.071, 0.055, 0.034, 0.023, 0.115, 0.028, dark, 0, -0.55);
+          break;
+        case "irrigation":
+          tube(0, 0.06, 0, 0.12, 2.4, 0.12, "#48697e", Math.PI / 2);
+          for (const i of [-1, 0, 1]) {
+            tube(i, 0.132, 0, 0.08, 0.21, 0.08, glass);
+            tube(i, 0.23, 0, 0.15, 0.04, 0.15, gold);
+          }
+          break;
+        case "whiteboard":
+          box(0, 1.23, 0, 2.2, 1.18, 0.08, dark);
+          box(0, 1.23, 0.046, 2.12, 1.1, 0.03, "#eaf5f5");
+          for (const i of sides) {
+            box(i * 0.92, 0.4, 0, 0.05, 0.8, 0.06, dark);
+            box(i * 0.92, 0.04, 0, 0.1, 0.08, 0.58, dark);
+            for (let j = 0; j < 4; j++)
+              box(
+                i * 0.5,
+                1.55 - 0.19 * j,
+                0.07,
+                0.67 - 0.07 * j,
+                0.03,
+                0.012,
+                i < 0 ? glass : red,
+              );
+          }
+          break;
+        case "classroom":
+          for (const i of sides) {
+            box(i * 0.52, 0.74, 0, 0.89, 0.08, 0.53, wood);
+            box(i * 0.52, 0.43, -0.59, 0.53, 0.08, 0.43, c);
+            box(i * 0.52, 0.69, -0.78, 0.53, 0.52, 0.06, c);
+            for (const j of sides) {
+              box(i * 0.52 + j * 0.35, 0.35, 0, 0.06, 0.7, 0.42, dark);
+              box(i * 0.52 + j * 0.21, 0.21, -0.59, 0.05, 0.42, 0.34, dark);
+            }
+          }
+          break;
+        case "hospital_bed":
+          box(0, 0.57, 0, 2, 0.18, 1, white);
+          box(0.21, 0.72, 0, 1.51, 0.16, 1, "#76b6cf");
+          ball(-0.71, 0.74, 0, 0.48, 0.21, 0.82, white);
+          for (const i of sides) {
+            box(i, 0.78, 0, 0.09, 0.68, 1, glass);
+            for (const j of sides)
+              tube(0.88 * i, 0.25, j * 0.4, 0.09, 0.5, 0.09, dark);
+          }
+          break;
+        case "mic_stand":
+          tube(0, 0.04, 0, 0.48, 0.08, 0.48, dark);
+          tube(0, 0.76, 0, 0.036, 1.48, 0.036, dark);
+          tube(0, 1.5, 0, 0.08, 0.31, 0.08, dark, 0, 1.3);
+          ball(0, 1.55, 0.15, 0.14, 0.14, 0.14, white);
+          break;
+        case "workbench":
+          box(0, 0.9, 0, 2, 0.08, 0.88, wood);
+          for (const i of sides) {
+            box(i * 0.82, 0.43, 0, 0.18, 0.86, 0.74, dark);
+            box(0, 0.32 + i * 0.14, 0, 1.45, 0.25, 0.72, wood);
+            box(0, 0.32 + i * 0.14, 0.38, 0.35, 0.05, 0.04, gold);
+          }
+          break;
+        case "platform":
+          box(0, 0.16, 0, 3.6, 0.32, 1.7, dark);
+          for (let i = -3; i <= 3; i++)
+            box(i * 0.48, 0.19, 0.86, 0.28, 0.07, 0.02, gold);
+          break;
         case "crate":
           box(0, 0.5, 0, 1, 1, 1, wood);
           for (const i of sides) box(i * 0.36, 0.5, 0, 0.1, 1.04, 1.04, c);
@@ -581,21 +664,34 @@ export function workshop() {
       }
     }
     if (sitting) {
-      root.position.y = -0.18;
-      tools(root).box(0, 0.39, -0.09, 0.55, 0.76, 0.52, wood);
+      root.position.y =
+        (-0.16 * (a.appearance.age === "young" ? 1.53 : 1.85)) / 1.94;
+      tools(root).box(0, 0.455, -0.09, 0.55, 0.59, 0.52, wood);
     }
     const walk = pose.startsWith("walk");
     return {
       root,
       animate(t: number, progress: number) {
         const swing = Math.sin(t * (walk ? 7 : 3));
-        body.rotation.x =
-          (low ? 0.34 : pose === "work" ? 0.2 : pose === "listen" ? 0.09 : 0) *
-          progress;
+        body.rotation.x = a.holding
+          ? 0
+          : (low
+              ? 0.34
+              : pose === "work"
+                ? 0.2
+                : pose === "listen"
+                  ? 0.09
+                  : 0) * progress;
         body.position.z = -body.rotation.x * 0.81;
-        body.position.y =
-          0.012 * swing + (pose === "celebrate" ? 0.08 * Math.abs(swing) : 0);
+        body.position.y = a.holding
+          ? 0
+          : 0.012 * swing + (pose === "celebrate" ? 0.08 * Math.abs(swing) : 0);
         arms.forEach((arm, j) => {
+          if (a.holding && j === 1) {
+            arm.position.x = grip.x;
+            arm.rotation.set(-Math.atan2(grip.z, 1.32 - grip.y), 0, 0);
+            return;
+          }
           const both =
             pose === "hug" ||
             pose === "receive" ||
@@ -612,10 +708,7 @@ export function workshop() {
             ? swing * (j ? -0.48 : 0.48)
             : both ||
                 (j === 0 &&
-                  (pose === "give" ||
-                    pose === "point" ||
-                    pose === "talk" ||
-                    a.holding))
+                  (pose === "give" || pose === "point" || pose === "talk"))
               ? -(pose === "point" ? 1.52 : pose === "talk" ? 0.86 : 1.17) +
                 swing * (pose === "argue" ? 0.44 : 0.13)
               : pose === "sit"
@@ -630,14 +723,9 @@ export function workshop() {
   return {
     model,
     person,
-    label,
     dispose() {
       Object.values(geometry).forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
-      labels.forEach((m) => {
-        m.map?.dispose();
-        m.dispose();
-      });
     },
   };
 }

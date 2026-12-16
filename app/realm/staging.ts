@@ -4,192 +4,114 @@ import { declutter } from "../../lib/labels";
 import { furniture } from "./assets";
 import { workshop } from "./models";
 
-export function staging(redraw: () => void) {
+export function staging(container: HTMLElement, redraw: () => void) {
   const assets = furniture(redraw);
-  const labels: { tag: T.Sprite; priority: number }[] = [];
+  // Keep type at native CSS resolution, outside reflections and color grading.
+  const overlay = document.createElement("div");
+  overlay.style.cssText =
+    "position:absolute;inset:0;pointer-events:none;overflow:hidden";
+  container.append(overlay);
+  const labels: { tag: HTMLElement; point: T.Vector3; priority: number }[] = [];
   const kit = workshop(),
     group = new T.Group();
-  let animations: ((t: number, now: number, still: boolean) => void)[] = [];
-  let previous = new Map<string, number>(),
-    beat = "";
+  const animations: ((t: number, progress: number) => void)[] = [];
   const focus = new T.Vector3();
-  function set(
-    scene: T.Scene,
-    stage: Stage,
-    base: Stage,
-    beatId: string,
-    now: number,
-  ) {
-    const from = layout(base),
-      to = layout(stage);
-    const diff = base !== stage;
-    const focal = to.get(stage.focal) ?? to.get("you")!;
-    focus.set(
-      T.MathUtils.clamp(focal.x * 0.65, -2.5, 2.5),
-      Math.min(1.65, 1.05 + focal.h * 0.12),
-      Math.min(0.75, focal.z * 0.35),
-    );
-    if (stage.actors.length >= 4) {
-      const xs = stage.actors.map((a) => to.get(a.id)!.x);
-      focus.x = T.MathUtils.lerp(
-        focus.x,
-        (Math.min(...xs) + Math.max(...xs)) / 2,
-        0.75,
-      );
-    }
-    labels.length = 0;
+  let span = 0,
+    birth = 0;
+  function set(scene: T.Scene, stage: Stage, now: number) {
+    const boxes = layout(stage);
+    birth = now;
+    const near = [...boxes.values()].filter((b) => b.z >= -3.3);
+    const left = Math.min(...near.map((b) => b.x - b.w / 2)),
+      right = Math.max(...near.map((b) => b.x + b.w / 2));
+    focus.set((left + right) / 2, 1.08, 0.6);
+    span = right - left;
+    labels.length = animations.length = 0;
+    overlay.replaceChildren();
     group.clear();
     scene.add(group);
-    animations = [];
-    const births = new Map<string, number>();
-    for (const [id, b] of new Map([...from, ...to])) {
-      const target = to.get(id),
-        source = from.get(id),
-        gone = !target;
-      const data = gone ? base : stage;
-      const actor = data.actors.find((a) => a.id === id),
-        prop = data.props.find((p) => p.id === id);
+    // Install the solved arrangement atomically. Sliding between two valid
+    // layouts can move through people or detach an item from its support.
+    for (const [id, b] of boxes) {
       const holder = new T.Group();
+      holder.position.set(b.x, b.y, b.z);
+      holder.rotation.y = b.yaw;
       group.add(holder);
-      const birth =
-        (!diff && beat.split("-")[0] === beatId.split("-")[0]
-          ? previous.get(id)
-          : undefined) ?? now;
-      births.set(id, birth);
-      let animate: ((t: number, progress: number) => void) | undefined;
+      const actor = stage.actors.find((a) => a.id === id);
       if (actor) {
         const figure = kit.person(actor);
-        animate = figure.animate;
-        holder.add(figure.root);
         figure.root.scale.setScalar(b.h / 1.94);
-        const tag = kit.label(
-          holder,
-          id === "you" ? "You" : id,
-          b.h + 0.27,
-          id === "you",
-          0.56,
-        );
-        labels.push({ tag, priority: id === "you" ? 4 : 2 });
-      } else if (prop) {
-        const { root, needsLabel, hinge } = kit.model(prop, data);
-        if (hinge) {
-          const opened = (state?: string) =>
-            /open|ajar|unfold/i.test(state ?? "") ? 1.16 : 0;
-          const before = opened(base.props.find((p) => p.id === id)?.state),
-            after = opened(prop.state);
-          animate = (_, progress) => {
-            hinge.rotation.y = T.MathUtils.lerp(before, after, progress);
-          };
-        }
-        function fit(root: T.Group) {
-          const bounds = new T.Box3().setFromObject(root),
-            size = bounds.getSize(new T.Vector3()),
-            center = bounds.getCenter(new T.Vector3());
-          root.scale.set(b.w / size.x, b.h / size.y, b.d / size.z);
-          root.position
-            .set(-center.x, -bounds.min.y, -center.z)
-            .multiply(root.scale);
-        }
-        fit(root);
-        holder.add(root);
-        if ((!hinge || !prop.state) && !data.prefabs.some((f) => f.id === id))
-          void assets.replace(prop, root, fit);
-        const token = id === stage.token;
-        if (
-          token ||
-          (needsLabel && id === stage.focal) ||
-          (diff &&
-            prop.state &&
-            base.props.find((p) => p.id === id)?.state !== prop.state)
-        ) {
-          const caption = [prop.noun, prop.state].filter(Boolean).join(" · ");
-          const tag = kit.label(
-            holder,
-            caption,
-            token && prop.relation === "held_by" ? -0.22 : b.h + 0.16,
-            token,
-            token ? 0.53 : 0.56,
-          );
-          labels.push({ tag, priority: token ? 3 : 1 });
-          if (!token && needsLabel && b.h > 0.85) tag.position.y = b.h * 0.72;
-        }
+        holder.add(figure.root);
+        animations.push(figure.animate);
+        const tag = document.createElement("span");
+        tag.textContent = id === "you" ? "You" : id;
+        tag.style.cssText =
+          "position:absolute;white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis;border-radius:14px;padding:4px 10px;font:600 14px/18px system-ui;color:white;background:" +
+          (id === "you" ? "#125459" : "#161b28ed");
+        overlay.append(tag);
+        labels.push({
+          tag,
+          point: new T.Vector3(
+            b.x,
+            b.y + b.h + (actor.action === "sit" ? 0.11 : 0.27),
+            b.z,
+          ),
+          priority: id === "you" ? 4 : 2,
+        });
+        continue;
       }
-      const drive =
-        prop && /suv|car|truck|vehicle|bus|taxi|van|jet/i.test(prop.noun);
-
-      animations.push((t, time, still) => {
-        const progress = still
-          ? 1
-          : T.MathUtils.smoothstep(time - birth, 0, diff ? 1.18 : 0.76);
-        const start = source ?? b;
-        const grow = gone ? 1 - progress : !diff || !source ? progress : 1;
-        holder.visible = grow > 0.001;
-        holder.position.set(
-          T.MathUtils.lerp(start.x, b.x, progress),
-          T.MathUtils.lerp(start.y, b.y, progress),
-          T.MathUtils.lerp(start.z, b.z, progress),
-        );
-        if (drive || actor) {
-          if (gone || !source)
-            holder.position.x +=
-              (drive ? 9 : 4) * (gone ? progress : progress - 1);
-        }
-        holder.rotation.y = T.MathUtils.lerp(start.yaw, b.yaw, progress);
-        holder.scale.set(
-          T.MathUtils.lerp(start.w / b.w, 1, progress),
-          grow * T.MathUtils.lerp(start.h / b.h, 1, progress),
-          T.MathUtils.lerp(start.d / b.d, 1, progress),
-        );
-        if (!diff && !still) holder.position.y += (1 - progress) * 0.32;
-        animate?.(
-          t,
-          diff &&
-            (!actor ||
-              actor.action !== base.actors.find((a) => a.id === id)?.action)
-            ? Math.min(1, progress * 1.6)
-            : 1,
-        );
-      });
+      const prop = stage.props.find((p) => p.id === id)!;
+      const { root, hinge } = kit.model(prop, stage);
+      if (hinge && /open|ajar|unfold/i.test(prop.state ?? ""))
+        hinge.rotation.y = 1.16;
+      function fit(model: T.Group) {
+        const bounds = new T.Box3().setFromObject(model, true);
+        const size = bounds.getSize(new T.Vector3()),
+          center = bounds.getCenter(new T.Vector3());
+        model.scale.set(b.w / size.x, b.h / size.y, b.d / size.z);
+        model.position
+          .set(-center.x, -bounds.min.y, -center.z)
+          .multiply(model.scale);
+      }
+      fit(root);
+      holder.add(root);
+      if ((!hinge || !prop.state) && !stage.prefabs.some((f) => f.id === id))
+        void assets.replace(prop, root, fit);
     }
-    previous = births;
-    beat = beatId;
   }
   return {
     focus,
     set,
     group,
+    overlay,
+    get span() {
+      return span;
+    },
     update(t: number, now: number, still: boolean) {
-      for (const animate of animations) animate(t, now, still);
+      for (const animate of animations)
+        animate(t, still ? 1 : T.MathUtils.smoothstep(now - birth, 0, 0.35));
     },
     project(camera: T.PerspectiveCamera, width: number, height: number) {
       camera.updateMatrixWorld();
-      group.updateMatrixWorld();
-      const boxes = labels.map(({ tag, priority }) => {
-        const pos = new T.Vector3()
-          .setFromMatrixPosition(tag.matrixWorld)
-          .applyMatrix4(camera.matrixWorldInverse);
-        const scale = new T.Vector3().setFromMatrixScale(tag.matrixWorld);
-        const px =
-          (height * camera.projectionMatrix.elements[5]) / (-2 * pos.z);
-        pos.applyMatrix4(camera.projectionMatrix);
+      const boxes = labels.map(({ point, tag, priority }) => {
+        const pos = point.clone().project(camera);
         return {
-          x:
-            pos.z > 1 || !tag.parent?.visible || scale.y < 0.08
-              ? -9999
-              : ((pos.x + 1) * width) / 2,
-          y: ((1 - pos.y) * height) / 2,
-          w: scale.x * px,
-          h: scale.y * px,
+          x: pos.z > 1 ? -9999 : Math.round(((pos.x + 1) * width) / 2),
+          y: Math.round(((1 - pos.y) * height) / 2),
+          w: tag.offsetWidth,
+          h: tag.offsetHeight,
           priority,
         };
       });
       const offsets = declutter(boxes, width, height);
       labels.forEach(({ tag }, i) => {
-        tag.visible = offsets.has(i);
-        tag.center.y = 0.5 + (offsets.get(i) ?? 0) / Math.max(1, boxes[i].h);
+        const { x, y, w, h } = boxes[i];
+        tag.style.visibility = offsets.has(i) ? "visible" : "hidden";
+        tag.style.transform = `translate(${Math.round(x - w / 2)}px,${Math.round(y - h / 2) + (offsets.get(i) ?? 0)}px)`;
       });
     },
     dispose() {
+      overlay.remove();
       assets.dispose();
       kit.dispose();
     },

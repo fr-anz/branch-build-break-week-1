@@ -15,7 +15,7 @@ export const characterMoods = ["happy", "sad", "angry", "neutral", "excited", "w
 const hex = /^#[0-9a-f]{6}$/i;
 
 export const worldSchema = z.object({
-  setting: z.string().describe("Max 80 characters. Concrete place, e.g. 'Rain-soaked rooftop startup loft in Makati'"),
+  setting: z.string().describe("Max 80 characters. Where the decision happens, consistent with the player's location"),
   biome: z.enum(biomes).catch("city"),
   architecture: z.enum(architectures).catch("modern"),
   time: z.enum(times).catch("day"),
@@ -39,6 +39,12 @@ export const worldSchema = z.object({
 export type World = z.infer<typeof worldSchema>;
 
 const cut = (s: string, n: number) => s.trim().slice(0, n);
+const indoor = /\b(cafe|coffee ?shop|office|apartment|flat|bedroom|living room|kitchen|classroom|lecture hall|library|laborator(?:y|ies)|lab|clinic|ward|studio|restaurant|izakaya|ramen (?:shop|bar)|noodle shop|tea ?house|canteen|cafeteria|bistro|lounge|lobby|salon|diner|bar|pub|garage|warehouse|workshop|dorm(?:itory)?|hotel room|meeting room|conference room|boardroom|cubicle|break ?room|gym|basement|attic)\b/i;
+const outdoor = /\b(street|road|plaza|square|park|farm|field|market|pier|harbou?r|beach|rooftop|garden|courtyard|terrace|patio|yard|outside|outdoor|exterior)\b/i;
+/** The story model often labels a café or office "city"; stage those indoors. */
+export function indoorBiome(setting: string, biome: World["biome"]): World["biome"] {
+  return biome !== "interior" && indoor.test(setting.normalize("NFD").replace(/\p{M}/gu, "")) && !outdoor.test(setting) ? "interior" : biome;
+}
 export function cleanWorld(world: World): World {
   const palette = ["#2b3a55", "#c8b6a6", "#f2a65a"].map((d, i) => {
     const c = world.palette[i]?.trim() ?? "";
@@ -48,6 +54,7 @@ export function cleanWorld(world: World): World {
   return {
     ...world,
     setting: cut(world.setting, 80) || "Somewhere",
+    biome: indoorBiome(world.setting, world.biome),
     palette,
     prosperity: Math.round(range(world.prosperity, 0, 100, 50)),
     density: Math.round(range(world.density, 0, 100, 50)),
