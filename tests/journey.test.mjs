@@ -14,6 +14,7 @@ registerHooks({
 });
 const {
   YEARS,
+  ageAtYear,
   apply,
   chosen,
   cleanMoment,
@@ -174,13 +175,12 @@ const pier = () =>
           anchor: "Dr. Aris",
         },
         {
-          id: "token",
+          id: "journal",
           noun: "Reef notebook",
           relation: "held_by",
           anchor: "you",
         },
       ],
-      token: "token",
     },
     { you: player(profile) },
   );
@@ -199,7 +199,7 @@ test("catalogue matches compound nouns, synonyms, unknown labels and safe catego
     label: true,
   });
   assert.deepEqual(matchNoun("???", "constructor", "__proto__"), {
-    model: "crate",
+    model: "unknown",
     label: true,
   });
   for (const id of Object.keys(catalogue))
@@ -238,7 +238,7 @@ test("stage repairs aliases, invalid descriptors, oversized shapes and duplicate
   const stage = cleanStage(world("Lab"), input);
   assert.equal(stage.actors.length, 1);
   assert.equal(stage.actors[0].action, "wait");
-  assert.equal(stage.props.length, 2);
+  assert.equal(stage.props.length, 1);
   assert.equal(stage.props[0].scale, 2);
   assert.equal(stage.props[0].anchor, "you");
   assert.equal(stage.props[0].color, undefined);
@@ -265,10 +265,7 @@ test("cast and player look persist after absence and changed model suggestions",
   );
   assert.deepEqual(later.actors[1].appearance, first.actors[1].appearance);
   assert.deepEqual(later.actors[0].appearance, first.actors[0].appearance);
-  assert.equal(
-    lightStage(world("Lab"), registry, first.props[1]).props.at(-1).noun,
-    "Reef notebook",
-  );
+  assert.deepEqual(lightStage(world("Lab"), registry).props, []);
 });
 test("relative layout resolves forward and cyclic anchors, scales hands and separates props", () => {
   const s = pier();
@@ -285,12 +282,12 @@ test("relative layout resolves forward and cyclic anchors, scales hands and sepa
     positions.get("screen").y,
     positions.get("desk").y + positions.get("desk").h,
   );
-  assert.ok(positions.get("token").y > 0.5);
+  assert.ok(positions.get("journal").y > 0.5);
   assert.ok(Math.abs(positions.get("two").x - positions.get("desk").x) >= 1.8);
   for (const point of positions.values())
     assert.ok(Object.values(point).every(Number.isFinite));
 });
-test("ghost and real edits start independently and relocation preserves the token", () => {
+test("ghost and real edits start independently and relocation clears the previous props", () => {
   const s = pier(),
     snapshot = structuredClone(s);
   const ghost = applyChanges(s, [
@@ -301,7 +298,7 @@ test("ghost and real edits start independently and relocation preserves the toke
   const real = applyChanges(s, [
     {
       op: "transform",
-      id: "token",
+      id: "journal",
       state: "signed",
       color: "#ffddee",
       relation: "held_by",
@@ -317,13 +314,15 @@ test("ghost and real edits start independently and relocation preserves the toke
   assert.equal(real.props[1].anchor, "Dr. Aris");
   const moved = applyChanges(real, [
     { op: "relocate", setting: "Lab", biome: "interior", noun: "microscope" },
-    { op: "remove", id: "token" },
+    { op: "remove", id: "journal" },
     { op: "remove", id: "you" },
   ]);
   assert.equal(moved.backdrop.setting, "Lab");
   assert.equal(moved.actors[0].id, "you");
-  assert.equal(moved.props[0].state, "signed");
-  assert.equal(moved.props.length, 2);
+  assert.deepEqual(
+    moved.props.map((p) => p.noun),
+    ["microscope"],
+  );
 });
 
 const { director, stream } = await import("../app/director.ts");
@@ -356,11 +355,10 @@ test("NDJSON preserves split multi-byte text and rejects an incomplete stream", 
     (e) => e === 502,
   );
 });
-test("stage failure restores the light descriptor while preserving cast and keepsake", async (t) => {
+test("stage failure restores the light descriptor while preserving cast", async (t) => {
   const snapshots = [];
   const first = pier();
   const cast = remember({}, first);
-  const token = first.props[1];
   t.mock.method(
     globalThis,
     "fetch",
@@ -369,17 +367,11 @@ test("stage failure restores the light descriptor while preserving cast and keep
         '{"partial":{"actors":[{"id":"you","action":"work"}]}}\n{"error":504}\n',
       ),
   );
-  const direct = director(
-    2,
-    cast,
-    profile,
-    token,
-    new AbortController().signal,
-    (s) => snapshots.push(s),
+  const direct = director(2, cast, profile, new AbortController().signal, (s) =>
+    snapshots.push(s),
   );
   const reading = {
     story: "Your mentor returns.",
-    token: "another book",
     world: world("Test", {
       characters: [{ name: "Dr. Aris", role: "Mentor", mood: "happy" }],
     }),
@@ -391,13 +383,12 @@ test("stage failure restores the light descriptor while preserving cast and keep
   assert.equal(snapshots.at(-2).stage.actors[0].action, "work");
   const restored = snapshots.at(-1).stage;
   assert.equal(restored.actors[1].appearance.outfit, "#ff3311");
-  assert.equal(restored.props.at(-1).noun, "Reef notebook");
+  assert.deepEqual(restored.props, []);
   assert.equal(restored.backdrop.setting, "Test");
 });
 
 test("coast layout floats boats beyond the pier and keeps a notebook off the player's head", () => {
   const s = cleanStage(world("Cebu", { biome: "coast" }), {
-    token: "journal",
     props: [
       { id: "journal", noun: "Reef notebook", relation: "on", anchor: "you" },
       { id: "boat", noun: "Motorboat", relation: "near", anchor: "you" },
@@ -406,7 +397,7 @@ test("coast layout floats boats beyond the pier and keeps a notebook off the pla
   const map = layout(s);
   assert.ok(map.get("boat").z < -4);
   assert.ok(map.get("journal").y < map.get("you").h);
-  assert.equal(s.actors[0].holding, "journal");
+  assert.equal(s.actors[0].holding, "");
 });
 
 test("all catalogue models and six custom primitive shapes have finite nonzero bounds", async () => {
@@ -473,6 +464,34 @@ test("autosave round trips a stage, profile, private premise and committed choic
   assert.equal(chosen(copy.turns[2]), undefined);
   assert.throws(() => serialize(JSON.stringify(run), true));
 });
+test("legacy saves discard the old token and its prop while preserving location", () => {
+  const run = sampleRun();
+  run.profile = cleanProfile({ ...profile, home: "  São Paulo  " });
+  run.turns[0].moment.token = "Reef notebook";
+  run.turns[0].stage.token = "journal";
+  const restored = decode(serialize(JSON.stringify(run)));
+  assert.equal(contextFor(restored).profile.home, "São Paulo");
+  assert.ok(!("token" in restored.turns[0].moment));
+  assert.ok(!("token" in restored.turns[0].stage));
+  assert.deepEqual(
+    restored.turns[0].stage.props.map((p) => p.id),
+    ["ride"],
+  );
+  assert.ok(!("token" in contextFor(restored)));
+});
+
+test("a custom decision carries its own outcome, location and balance forward", () => {
+  const run = start("Set up a workshop", profile, cleanMoment(moment("Pier")));
+  run.turns[0].custom = choice("Rent the shed", -200);
+  const ctx = contextFor(run);
+  assert.equal(ctx.prompt, run.prompt);
+  assert.equal(ctx.stats.cash, 800);
+  assert.equal(ctx.history[0].custom, true);
+  assert.equal(ctx.history[0].destination, "Rent the shed");
+  assert.equal(ctx.history[0].outcome, "Rent the shed happened");
+  assert.equal(ctx.history[0].alternatives.length, 3);
+});
+
 test("public replay strips the premise and rejects invalid, incomplete or oversized snapshots", () => {
   const run = sampleRun();
   const publicRun = decode(serialize(JSON.stringify(run), true), true);
@@ -500,7 +519,7 @@ test("guest and signed-in caps share a hard daily ceiling", () => {
   assert.equal(allowed(true, 320, 500), false);
   assert.equal(allowed(true, 0, 1600), false);
 });
-test("destinations replace scenery while retaining cast and keepsake", () => {
+test("destinations replace scenery while retaining cast", () => {
   const stage = pier();
   const move = directions(
     [{ op: "add", id: "background", noun: "murky shoreline" }],
@@ -515,17 +534,17 @@ test("destinations replace scenery while retaining cast and keepsake", () => {
   );
   assert.deepEqual(
     after.props.map((p) => p.noun),
-    ["Reef notebook"],
+    [],
   );
   assert.equal(
     cleanStage(stage.backdrop, {
       props: [{ id: "x", noun: "murky shoreline" }],
     }).props.length,
-    1,
+    0,
   );
   assert.equal(directions([{ op: "add", noun: "office chair" }])[0].op, "add");
 });
-test("projected labels prioritize people and keepsakes and hide low priority overlaps", () => {
+test("projected labels prioritize people and hide low priority overlaps", () => {
   const tag = { x: 120, y: 70, w: 80, h: 20, priority: 1 };
   const offsets = declutter(
     [tag, { ...tag, priority: 4 }, { ...tag, priority: 3 }, { ...tag, x: 0 }],
@@ -608,4 +627,151 @@ test("search requires opt-in, memory is scoped and optional service errors stay 
     throw Error();
   });
   assert.deepEqual(await enrich("premise", true, "player"), empty);
+});
+
+test("farm scenes use real crops and tools and reject filler even during streaming", () => {
+  const stage = cleanStage(
+    world("Quiet provincial farmstead"),
+    {
+      props: [
+        { id: "junk", noun: "Mystery equipment" },
+        { id: "filler", noun: "Orange crate" },
+        { id: "pc", noun: "Laptop", relation: "held_by" },
+      ],
+    },
+    {},
+    "You till the soil, sow seeds and repair the irrigation.",
+  );
+  assert.equal(stage.backdrop.architecture, "natural");
+  assert.deepEqual(
+    stage.props.map((p) => matchNoun(p.noun).model),
+    ["rows", "seeds", "irrigation", "rake"],
+  );
+  assert.equal(stage.actors[0].action, "work");
+  const map = layout(stage);
+  assert.equal(map.get("rake").y, map.get("you").y);
+  assert.ok(map.get("rake").z > map.get("you").z + 0.4);
+});
+test("crowded layouts separate people, floor objects and supported items", () => {
+  const stage = cleanStage(
+    world("Office"),
+    {
+      actors: ["you", "Lee", "Sam", "Ari", "May"].map((id) => ({
+        id,
+        action: "hug",
+        target: "you",
+      })),
+      props: [
+        { id: "pc", noun: "Laptop", relation: "held_by", anchor: "you" },
+        { id: "screen", noun: "Monitor", relation: "on", anchor: "desk" },
+        { id: "desk", noun: "Desk" },
+        ...Array.from({ length: 8 }, (_, i) => ({
+          id: "chair" + i,
+          noun: "chair",
+          relation: "inside",
+          anchor: "you",
+        })),
+      ],
+    },
+    {},
+    "You check the laptop.",
+  );
+  const map = layout(stage),
+    desk = map.get("desk");
+  assert.equal(stage.backdrop.biome, "interior");
+  for (const [id, a] of map) {
+    assert.equal(
+      a.y,
+      ["pc", "screen"].includes(id) ? desk.y + desk.h : map.get("you").y,
+    );
+    for (const [other, b] of map) {
+      if (id === other) continue;
+      assert.ok(
+        a.y + a.h <= b.y ||
+          b.y + b.h <= a.y ||
+          Math.abs(a.x - b.x) >= (a.w + b.w) / 2 ||
+          Math.abs(a.z - b.z) >= (a.d + b.d) / 2,
+        id + " intersects " + other,
+      );
+    }
+  }
+});
+
+test("the stage keeps exactly one player even when the model invents 'self'", async () => {
+  const { identifyPlayer } = await import("../lib/stage.ts");
+  const staged = identifyPlayer(
+    {
+      actors: [
+        { id: "self", action: "talk" },
+        { id: "you", action: "listen" },
+        { id: "Leo", action: "talk", target: "me" },
+      ],
+      focal: "Kenji",
+    },
+    "Kenji",
+  );
+  assert.deepEqual(
+    staged.actors.map((a) => a.id),
+    ["you", "Leo"],
+  );
+  assert.equal(staged.actors[1].target, "you");
+  assert.equal(staged.focal, "you");
+});
+
+test("cafés and offices labelled as city are staged indoors", async () => {
+  const { indoorBiome } = await import("../lib/world.ts");
+  assert.equal(indoorBiome("Quiet Shibuya cafe", "city"), "interior");
+  assert.equal(indoorBiome("Open-plan office in Makati", "city"), "interior");
+  assert.equal(indoorBiome("Izakaya in Shibuya", "city"), "interior");
+  assert.equal(indoorBiome("Street market outside the cafe", "city"), "city");
+  assert.equal(indoorBiome("Batangas hillside farm", "village"), "village");
+});
+
+test("a café has a supported cup and one player through fallback and outcome", async () => {
+  const { cleanWorld } = await import("../lib/world.ts");
+  const w = cleanWorld(
+    world("Shibuya café", {
+      characters: [{ name: "User", role: "Owner", mood: "neutral" }],
+      landmarks: [{ kind: "vehicle", label: "Delivery truck", scale: 1 }],
+    }),
+  );
+  const stage = lightStage(w, {}, "You arrange the tables.");
+  assert.equal(stage.backdrop.biome, "interior");
+  assert.deepEqual(
+    stage.actors.map((a) => a.id),
+    ["you"],
+  );
+  const map = layout(stage);
+  assert.equal(map.size, 3);
+  assert.equal(map.get("mug").y, map.get("table").y + map.get("table").h);
+  const changed = applyChanges(stage, [
+    { op: "actor", id: "User", action: "talk" },
+  ]);
+  assert.equal(changed.actors.length, 1);
+  assert.equal(changed.actors[0].action, "talk");
+});
+
+test("remove a closing instruction while preserving the actual pressure", () => {
+  const scene = "You open the café. Only two tables fit.";
+  assert.equal(
+    cleanMoment({
+      ...moment("Rent"),
+      story: scene + " You must now choose how to grow.",
+    }).story,
+    scene,
+  );
+  assert.equal(
+    cleanMoment({
+      ...moment("Rent"),
+      story: scene + " You must pay rent by Friday.",
+    }).story,
+    scene + " You must pay rent by Friday.",
+  );
+});
+
+test("age advances from the starting snapshot through the end of year seven", () => {
+  assert.deepEqual(
+    Array.from({ length: YEARS + 1 }, (_, i) => ageAtYear(24, i + 1)),
+    [24, 25, 26, 27, 28, 29, 30, 31],
+  );
 });

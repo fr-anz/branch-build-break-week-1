@@ -12,6 +12,11 @@ import { cleanWorld, worldSchema, type Vitals } from "./world";
 export const YEARS = 7;
 export const START_YEAR = 2027;
 
+// Journey years are one-based. The final timeline point starts year eight.
+export function ageAtYear(startAge: number, year: number) {
+  return startAge + year - 1;
+}
+
 const text = (limit: number) => z.string().describe(`Max ${limit} characters`);
 const delta = z.number().describe("Signed integer change, usually -15 to 15");
 
@@ -34,15 +39,19 @@ export const choiceSchema = z.object({
     .describe("2-3 compact visible changes, omit unused fields"),
 });
 export const momentSchema = z.object({
-  title: text(60),
-  story: text(650).describe(
-    "3-5 sentences, 300-550 characters. Second person, present tense, concrete. Ends on the pressure, not a question",
+  title: text(60).describe(
+    "2-5 plain words about the opportunity or decision shaping the coming year",
   ),
-  token: text(40).describe(
-    "Persistent small physical keepsake noun, unchanged across years",
+  story: text(650).describe(
+    "Three short sentences, 40-65 words. Start with You + an action. Skip scenery and prop descriptions. Use plain, everyday language. End with a concrete limit, never a summary or a question.",
   ),
   world: worldSchema.describe("Where this decision happens right now"),
-  choices: z.array(choiceSchema).min(3).describe("Exactly 3 distinct choices"),
+  choices: z
+    .array(choiceSchema)
+    .min(3)
+    .describe(
+      "Exactly 3 feasible paths for the coming year, distinct in aim and cost",
+    ),
   converges: z
     .array(
       z.object({
@@ -54,17 +63,24 @@ export const momentSchema = z.object({
       "Earlier UNCHOSEN alternatives (year number and choice index from history) whose path would ALSO have led to this exact moment. Check each candidate against this specific situation. Empty if none qualify.",
     ),
 });
-export const profileSchema = z.object({
+const openingProfile = z.object({
   name: text(28).describe("The player's first name if given, otherwise 'You'"),
-  age: z.number(),
+  age: z.number().describe("Age at the start of year one"),
+  home: text(60).describe(
+    "Starting city, region or country, max 60 characters. Default to United States if no geographic clues.",
+  ),
   currency: text(3).describe("ISO 4217 code like PHP, USD, JPY"),
-  savings: z.number(),
+  savings: z
+    .number()
+    .describe("Initial personal savings, excluding salary or loan amounts"),
   focus: text(24).describe(
     "One-word skill central to this life's goal, e.g. 'Engineering', 'Shooting'",
   ),
 });
+// Saves created before the starting profile was shown have no home.
+export const profileSchema = openingProfile.partial({ home: true });
 export const openingSchema = z.object({
-  profile: profileSchema,
+  profile: openingProfile,
   moment: momentSchema,
 });
 export const turnSchema = z.object({
@@ -134,6 +150,14 @@ export function cleanChoice(
     world: cleanWorld(c.world ?? shift(base!, changes)),
   };
 }
+// Strip an instruction only when the scene already stands on its own.
+export function sceneText(story: string) {
+  return story.replace(
+    /([.!?])\s+(?:you (?:must|need to|have to) (?:now )?(?:choose|decide|determine)|you now (?:must|need to|have to) (?:choose|decide|determine)|what (?:will|do) you do|the transition from [^.!?]* feels)\b[^.!?]*(?:[.!?](?=\s|$)|$)/gi,
+    "$1",
+  );
+}
+
 export function cleanMoment(
   m: z.infer<typeof momentSchema>,
   history: Turn[] = [],
@@ -153,9 +177,8 @@ export function cleanMoment(
     })
     .slice(0, 3);
   return {
-    token: cut(m.token || "Notebook", 40),
     title: cut(m.title, 60),
-    story: cut(m.story, 650),
+    story: cut(sceneText(m.story), 650),
     world: cleanWorld(m.world),
     choices: m.choices.slice(0, 3).map((c) => cleanChoice(c, m.world)),
     converges,
@@ -165,6 +188,7 @@ export function cleanProfile(p: Profile): Profile {
   const currency = p.currency.trim().toUpperCase();
   return {
     name: cut(p.name, 28) || "You",
+    ...(p.home && { home: cut(p.home, 60) }),
     age: Math.max(0, Math.min(120, num(p.age))),
     currency: /^[A-Z]{3}$/.test(currency) ? currency : "USD",
     savings: num(p.savings),
@@ -231,7 +255,6 @@ export function contextFor(run: Run, action?: number | string) {
   );
   return {
     prompt: run.prompt,
-    token: run.turns[0].moment.token,
     profile: run.profile,
     stats: current({ ...run, turns }),
     history: turns.map((t, i) => ({
