@@ -13,7 +13,7 @@
 - **Auth:** WorkOS (optional)
 - **AI models:** gemini-3.5-flash-lite with gemini-3.1-flash-lite fallback, configurable Google or OpenRouter model via STORY_MODEL, optional subq-snap-1.3
 - **Started:** 2026-12-15T15:53:31Z
-- **Last updated:** 2026-12-16T15:53:06Z
+- **Last updated:** 2026-12-16T16:06:29Z
 
 ## Partner evidence
 
@@ -84,3 +84,8 @@ Made Gemini 3.1 Flash-Lite the default and tested model overrides (`lib/model.ts
 Added articulated characters, wrist-mounted props and location-specific scenery (`app/realm/figure.ts`, `app/realm/places.ts`).
 Mastra now requests floor coordinates. Branch checks spacing and keeps supported objects on their surfaces (`app/api/journey/route.ts`, `lib/stage.ts`).
 Checked mobile and desktop scenes in the Realm lab and ran 46 passing tests, including replay and reduced-motion checks.
+
+### 2026-12-16 - d99e4db
+Switched Mastra story and scene generation to Gemini 3.5 Flash-Lite with a 3.1 Flash-Lite fallback.
+A failed 3D preview can now be replaced without changing a story already in progress (`lib/model.ts`, `app/api/journey/route.ts`).
+All 50 tests passed, including fallback and cancellation checks (`tests/model.test.mjs`). Verified a story opening and a 3D scene on the live app.
