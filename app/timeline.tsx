@@ -219,7 +219,7 @@ export default function Timeline({
         </div>
       </section>
       <p className="turn-limit">
-        We limit each life to {YEARS} turns to stay within Gemini’s rate limits.{" "}
+        Each life lasts {YEARS} turns to keep requests within our shared limit.{" "}
         <span>Sponsors welcome!</span>
       </p>
       {children}

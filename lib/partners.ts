@@ -1,3 +1,4 @@
+import "server-only";
 import { chosen, type Run } from "./journey";
 async function memory() {
   const { Supermemory } = await import("supermemory");

@@ -28,7 +28,7 @@ Would you finish school, invest in the farm, or take the money? You can also wri
 
 ## Quick start
 
-You’ll need **Node.js 26**, **npm** and a **Gemini API key** to generate a story.
+You’ll need **Node.js 26**, **npm** and an **OpenAI or Gemini API key** to generate a story.
 
 **1. Install the dependencies** from the repository root.
 
@@ -36,10 +36,11 @@ You’ll need **Node.js 26**, **npm** and a **Gemini API key** to generate a sto
 npm ci
 ```
 
-**2. Add your key** to an untracked `.env.local`. If the file already exists, keep its Convex settings.
+**2. Add your keys** to an untracked `.env.local`. If the file already exists, keep its Convex settings.
 
 ```dotenv
-GOOGLE_GENERATIVE_AI_API_KEY=your_key_here
+OPENAI_API_KEY=your_openai_key
+GOOGLE_GENERATIVE_AI_API_KEY=your_gemini_key
 ```
 
 **3. Start Branch** and open [localhost:3000](http://localhost:3000).
@@ -76,21 +77,38 @@ Open [127.0.0.1:3187](http://127.0.0.1:3187) and keep using that hostname so you
 
 ## Configuration
 
-Stories and scenes use `gemini-3.5-flash-lite` by default. Branch tries `gemini-3.1-flash-lite` once within the same request deadline if a story fails before its first draft or a scene fails even after a partial preview. See [`.env.example`](.env.example) for all settings. Keep private keys server-side and out of `NEXT_PUBLIC_*` variables.
+With both keys configured, stories and scenes use `openai/gpt-5.6-luna` with reasoning disabled. If Luna fails or stalls for 20 seconds, Branch tries Gemini 3.5 Flash-Lite once within the original deadline. A story can switch only before the first draft. A scene can replace a partial preview. Cancellation and safety blocks stop the request. Public share reviews use the same model settings.
+
+With only a Google key, Branch uses Gemini 3.5 Flash-Lite with 3.1 Flash-Lite as backup. With only an OpenAI key, it uses Luna alone. Omit unused keys. Keep keys server-side and out of `NEXT_PUBLIC_*` variables.
+
+Failover responds to API errors, including rejected quota requests. It does not track complimentary balances or prevent paid usage.
 
 <details>
-<summary><strong>Use a different Gemini or OpenRouter model</strong></summary>
+<summary><strong>Use a different Gemini, OpenAI or OpenRouter model</strong></summary>
 
 Choose a model that supports streamed structured output and can return valid data for the [story](lib/journey.ts) and [scene](lib/stage.ts) schemas.
 
 | Variable | Behavior |
 | --- | --- |
-| `GEMINI_MODEL` | Gemini model ID without the provider prefix. Uses `GOOGLE_GENERATIVE_AI_API_KEY`. |
-| `STORY_MODEL` | Takes precedence over `GEMINI_MODEL`. Use `google/<model>` or `openrouter/<model>`. |
+| `GEMINI_MODEL` | Google fallback model, or primary when OpenAI is unconfigured. Omit the provider prefix. Uses `GOOGLE_GENERATIVE_AI_API_KEY`. |
+| `STORY_MODEL` | Overrides automatic primary selection. Use `google/<model>`, `openai/<model>` or `openrouter/<model>`. |
+| `OPENAI_API_KEY` | Required for direct OpenAI calls such as `openai/gpt-5.4-mini`. |
 | `OPENROUTER_API_KEY` | Required when using OpenRouter. |
-| `STORY_REASONING` | OpenRouter reasoning effort. Accepts `minimal`, `low`, `medium` or `high`. Defaults to `low`. |
+| `STORY_REASONING` | Luna defaults to `none`. Other OpenAI and OpenRouter models default to `low`. Supports `minimal`, `low`, `medium` or `high` where available. OpenAI also accepts `none` and maps `minimal` to `none`. |
 
 </details>
+
+### Token tracking and benchmarks
+
+Filter the browser console for `Branch tokens` to see each model attempt and running totals for the current play session. Starting or resuming a life resets the session. Server logs contain individual records without story text. Totals use the provider's count, including any reported cache or reasoning usage already in that count. Missing totals increment `unknown`. Disconnected streams can lose usage events. These counts exclude partner services and do not indicate billing or remaining quota.
+
+Run the same fictional piano teacher scenario with each model using Node 26. Each command makes live API calls that can incur charges. The benchmark runs the journey handler without storage, partner services or app request limits. It picks the first option each year and generates scenes sequentially. Pass a number from 1 to 7 after the filename to shorten the run.
+
+```sh
+STORY_MODEL=google/gemini-3.5-flash-lite node --env-file=.env.local --experimental-test-module-mocks scripts/benchmark.mjs
+STORY_MODEL=openai/gpt-5.6-luna node --env-file=.env.local --experimental-test-module-mocks scripts/benchmark.mjs
+STORY_MODEL=openai/gpt-5.4-nano node --env-file=.env.local --experimental-test-module-mocks scripts/benchmark.mjs
+```
 
 <details>
 <summary><strong>Hosted saves, sign-in and request limits</strong></summary>
@@ -99,7 +117,7 @@ Choose a model that supports streamed structured output and can return valid dat
 
 **WorkOS AuthKit.** Set `WORKOS_CLIENT_ID`, `WORKOS_COOKIE_PASSWORD` and `NEXT_PUBLIC_WORKOS_REDIRECT_URI`. Use the same client ID in Convex. Register `http://127.0.0.1:3187/callback` for local use. Confidential clients also need `WORKOS_API_KEY`. You can sign in during a life and continue when you return.
 
-**Usage.** Branch limits each life to seven turns to stay within Gemini’s rate limits. A turn can involve several generation requests. Branch also tracks its own daily request limits in UTC.
+**Usage.** Branch limits each life to seven turns to manage shared API usage. A turn can involve several generation requests. Branch also tracks its own daily request limits in UTC.
 
 | Guest | Signed-in player | All players combined |
 | --- | --- | --- |

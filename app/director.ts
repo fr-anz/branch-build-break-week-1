@@ -1,3 +1,4 @@
+import { addUsage } from "../lib/tokens";
 import { worldSchema, cleanWorld, type World } from "../lib/world";
 import {
   identifyPlayer,
@@ -16,6 +17,9 @@ export type Reading = {
   profile?: Profile;
 };
 export type Scene = { reading: Reading; stage?: Stage; complete?: boolean };
+
+// One controller spans all story and scene requests for a play session.
+const totals = new WeakMap<AbortSignal, ReturnType<typeof addUsage>>();
 
 export async function stream<T>(
   payload: object,
@@ -39,6 +43,11 @@ export async function stream<T>(
     buffer = lines.pop()!;
     for (const line of lines) {
       const event = JSON.parse(line);
+      if (event.usage) {
+        const session = addUsage(totals.get(signal), event.usage);
+        totals.set(signal, session);
+        console.info("Branch tokens", event.usage, { session });
+      }
       if (event.support) throw "support";
       if (event.error) throw event.error;
       if (event.result) return event.result;
@@ -46,6 +55,24 @@ export async function stream<T>(
     }
   }
   throw 502;
+}
+
+export function stageBrief(
+  year: number,
+  story: string,
+  world: World,
+  cast: Cast,
+  profile: Profile,
+) {
+  return JSON.stringify({
+    year,
+    story,
+    setting: world.setting,
+    landmarks: world.landmarks,
+    people: world.characters,
+    known: Object.keys(cast),
+    profile,
+  }).slice(0, 5000);
 }
 
 // A generation owns its preview and stage stream. A late chunk can only affect
@@ -79,15 +106,7 @@ export function director(
       reading.story,
     );
     update({ reading, stage: fallback });
-    const brief = JSON.stringify({
-      year,
-      story: reading.story,
-      setting: w.setting,
-      landmarks: w.landmarks,
-      people: w.characters,
-      known: Object.keys(registry),
-      profile: person.data,
-    }).slice(0, 5000);
+    const brief = stageBrief(year, reading.story, w, registry, person.data);
     const show = (draft: unknown, complete = false) => {
       const result = stageSchema.partial().safeParse(draft);
       if (!result.success || !result.data.actors?.length) return;

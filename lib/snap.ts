@@ -1,3 +1,4 @@
+import "server-only";
 import { biomes } from "./world";
 
 // SubQ Snap judges two things the story model gets wrong: whether an outcome

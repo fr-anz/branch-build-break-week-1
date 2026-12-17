@@ -1,3 +1,4 @@
+import "server-only";
 import { cookies } from "next/headers";
 import { withAuth } from "@workos-inc/authkit-nextjs";
 import { randomBytes } from "node:crypto";

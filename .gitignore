@@ -7,3 +7,13 @@ node_modules/
 next-env.d.ts
 *.log
 .convex/
+
+# Local credential exports and private keys
+*.pem
+*.key
+*.p12
+*.pfx
+*.jwk
+*.jks
+.npmrc.local
+service-account*.json

@@ -1,8 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { generateWithFallback, storyModel } from "../lib/model.ts";
+import {
+  Blocked,
+  generateWithFallback,
+  storyModel,
+  optionsFor,
+} from "../lib/model.ts";
 
-test("Flash-Lite is the default and explicit models keep their own credentials", (t) => {
+test("Flash-Lite works without OpenAI and explicit models keep their own credentials", (t) => {
   const original = process.env;
   t.after(() => {
     process.env = original;
@@ -13,6 +18,11 @@ test("Flash-Lite is the default and explicit models keep their own credentials",
   assert.equal(storyModel().id, "google/gemini-3.5-flash-lite");
   process.env.GEMINI_MODEL = "custom";
   assert.equal(storyModel().id, "google/custom");
+  process.env.STORY_MODEL = "openai/gpt-5.4-mini";
+  assert.equal(storyModel(), null);
+  process.env.OPENAI_API_KEY = "test";
+  assert.equal(storyModel().id, "openai/gpt-5.4-mini");
+  assert.equal(storyModel().providerOptions.openai.reasoningEffort, "low");
   process.env.STORY_MODEL = "openrouter/provider/model";
   assert.equal(storyModel(), null);
   process.env.OPENROUTER_API_KEY = "test";
@@ -99,4 +109,75 @@ test("an invalid streamed stage can be replaced by a complete fallback scene", a
   );
   assert.deepEqual(calls, [primary, fallback]);
   assert.equal(scene.focal, "guitar");
+});
+
+test("Luna defaults to no reasoning and falls back to Gemini for both request types", async (t) => {
+  const original = process.env;
+  t.after(() => {
+    process.env = original;
+  });
+  process.env = {
+    OPENAI_API_KEY: "test",
+    GOOGLE_GENERATIVE_AI_API_KEY: "test",
+    GEMINI_MODEL: "gemini-3.5-flash-lite",
+  };
+  const luna = storyModel();
+  assert.equal(luna.id, "openai/gpt-5.6-luna");
+  assert.deepEqual(luna.providerOptions, {
+    openai: { reasoningEffort: "none" },
+  });
+  for (const kind of ["story", "stage"]) {
+    const calls = [];
+    const result = await generateWithFallback(
+      luna.id,
+      new AbortController().signal,
+      async (id, signal, started) => {
+        calls.push(id);
+        if (id === luna.id) {
+          if (kind === "stage") started();
+          throw Error("quota exceeded");
+        }
+        const opts = optionsFor(id);
+        assert.equal(opts.google.thinkingConfig.thinkingLevel, "minimal");
+        assert.equal(opts.google.safetySettings.length, 4);
+        assert.equal(opts.openai, undefined);
+        return "ok";
+      },
+      kind,
+    );
+    assert.equal(result, "ok");
+    assert.deepEqual(calls, [luna.id, primary]);
+  }
+  process.env.STORY_REASONING = "low";
+  assert.equal(storyModel().providerOptions.openai.reasoningEffort, "low");
+  process.env.STORY_REASONING = "none";
+  assert.equal(storyModel().providerOptions.openai.reasoningEffort, "none");
+});
+
+test("Luna does not retry blocked or streamed stories, or send requests to an unconfigured Gemini", async (t) => {
+  const original = process.env;
+  t.after(() => {
+    process.env = original;
+  });
+  process.env = {
+    OPENAI_API_KEY: "test",
+    GOOGLE_GENERATIVE_AI_API_KEY: "test",
+  };
+  for (const mode of ["blocked", "streamed", "missing"]) {
+    if (mode === "missing") delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+    const calls = [];
+    await assert.rejects(
+      generateWithFallback(
+        storyModel().id,
+        new AbortController().signal,
+        async (id, signal, started) => {
+          calls.push(id);
+          if (mode === "blocked") throw new Blocked();
+          if (mode === "streamed") started();
+          throw Error("failed");
+        },
+      ),
+    );
+    assert.deepEqual(calls, ["openai/gpt-5.6-luna"]);
+  }
 });

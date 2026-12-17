@@ -7,7 +7,7 @@
     "build": "next build --webpack",
     "start": "next start",
     "check": "tsc --noEmit",
-    "test": "node --test",
+    "test": "node --conditions=react-server --test",
     "backend": "convex dev --codegen disable --typecheck disable",
     "local": "convex dev --codegen disable --typecheck disable --start \"npm run dev -- --hostname 127.0.0.1 --port 3187\""
   },
@@ -27,6 +27,7 @@
     "next": "^16.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "server-only": "0.0.1",
     "supermemory": "^5.1.3",
     "three": "^0.187.0",
     "zod": "^4.6.7"

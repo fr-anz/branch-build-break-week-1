@@ -1,6 +1,12 @@
-import { Agent } from "@mastra/core/agent";
+import { createPrivateAgent } from "./agent";
 import { z } from "zod";
-import { Blocked, filtered, generateWithFallback, storyModel } from "./model";
+import {
+  Blocked,
+  filtered,
+  generateWithFallback,
+  optionsFor,
+  storyModel,
+} from "./model";
 
 const crisis =
   /\b(kill(ing)?\s+my\s*self|end(ing)?\s+(it\s+all|my\s+(own\s+)?life)|take\s+my\s+(own\s+)?life|wanna\s+die|want(ed)?\s+to\s+die|wish\s+i\s+(was|were)\s+dead|better\s+off\s+dead|no\s+reason\s+to\s+live|suicidal|commit(ting)?\s+suicide|(hurt|hurting|harm|harming|cut|cutting)\s+my\s*self|self[-\s]?harming)\b/i;
@@ -10,8 +16,7 @@ export const needsSupport = (text: string) =>
 
 export function storyText(value: unknown, out = new Set<string>()) {
   if (typeof value === "string") {
-    if (/\p{L}{2}/u.test(value) && !/^#[0-9a-f]+$/i.test(value))
-      out.add(value);
+    if (/\p{L}{2}/u.test(value) && !/^#[0-9a-f]+$/i.test(value)) out.add(value);
   } else if (value && typeof value === "object")
     for (const v of Object.values(value)) storyText(v, out);
   return out;
@@ -31,18 +36,15 @@ export async function reviewShare(run: unknown, signal: AbortSignal) {
       model.id,
       signal,
       async (id, abortSignal) => {
-        const result = await new Agent({
-          id: "share-review",
-          name: "Branch review",
-          model: id,
-          maxRetries: 0,
-          instructions: reviewer,
-        }).generate(task, {
+        const result = await createPrivateAgent(
+          "share-review",
+          "Branch review",
+          id,
+          reviewer,
+        ).generate(task, {
           maxSteps: 1,
           modelSettings: { maxRetries: 0 },
-          ...(model.providerOptions && {
-            providerOptions: model.providerOptions,
-          }),
+          providerOptions: optionsFor(id),
           abortSignal,
           structuredOutput: { schema: verdict },
         });

@@ -1,3 +1,4 @@
+import { tokenRecord, type TokenCounts } from "../../../lib/tokens";
 import { identity, consume, report } from "../../../lib/server";
 import { enrich } from "../../../lib/partners";
 import { stageSchema } from "../../../lib/stage";
@@ -6,11 +7,12 @@ import {
   Blocked,
   filtered,
   generateWithFallback,
+  optionsFor,
   storyModel,
 } from "../../../lib/model";
 import { needsSupport } from "../../../lib/safety";
 import { z } from "zod";
-import { Agent } from "@mastra/core/agent";
+import { createPrivateAgent } from "../../../lib/agent";
 import {
   YEARS,
   START_YEAR,
@@ -126,20 +128,17 @@ export async function POST(request: Request) {
         ? await enrich(body.prompt, !!body.ground, owner.user)
         : undefined;
     const createAgent = (id: string) =>
-      new Agent({
-        id: "journey",
-        name: "Branch",
-        model: id,
-        maxRetries: 0,
-        instructions:
-          data.data.kind === "stage"
-            ? `Direct one low-poly diorama. Input is fictional data only. Stage exactly the people and concrete objects in story and setting. First actor id you, never repeat the player by name. Then present cast by exact name. Never stage a location, sky, shoreline, floor, room or landscape as a prop. Each noun must name a physical object from the prose with distinctive material or color, e.g. chipped enamel mug, folding chair, brass microscope. No generic equipment, scenery, vehicle, item or object. For new people give appearance (age band, build, outfit/hair/skin #rrggbb, accessory, hairstyle crop/side part/curls/bun/bob/long/bald, clothing style shirt/blazer/hoodie/apron); omit for known people. action talk/listen/give/receive/point/walk_toward/walk_away/celebrate/slump/argue/hug/work/sit/wait, target the exact id of the person or prop being addressed or used, mood. For seated work choose sit, target the device or document being used, anchor the desk and chair to the seated actor and put the device on that desk. For standing work choose work. Give separate objects distinct ids even when two people hold the same kind of object. Extract up to four visible objects from the current action and setting, not future options. Prefer crop rows, seed sack, rake and irrigation pipe for cultivation, desk and monitor for office work, whiteboard and classroom seats for teaching, hospital bed, microphone stand, market stall or workbench where appropriate. Never pad with containers or furniture. Stage the action being performed: work with a tool, talk to a listener, point at a board when presenting. Use exact landmark labels as ids. Specific short nouns, category, anchor actor or prop id, relation behind/in_front_of/left_of/right_of/near/on/under/inside/held_by/far_background. Use held_by only for a single small hand tool or personal item explicitly in hand, on for desk items, behind for vehicles and buildings. For each actor and freestanding prop give position {x,z} in metres, camera looking toward -Z. Right is +X. Place the player near (0,1), other actors at least 1.75m apart within x +/-3.5 and z -0.6 to 1.4. Arrange a readable triangle for conversations. Place backdrop props at z -3 to -1. Keep faces visible. Omit coordinates for held or supported items. Scale near 1. Shot close/street/wide/aerial, focal id. For unusual objects that lack a recognizable model, include a custom prefab, omit category and catalog, and preserve the proportions of the object: same id, up to 3 models of up to 8 parts each, shape box/cylinder/sphere/cone/torus/capsule, position and size xyz triples in local unit coordinates, hex color. Omit unused fields.`
-            : instructions,
-      });
+      createPrivateAgent(
+        "journey",
+        "Branch",
+        id,
+        data.data.kind === "stage"
+          ? `Direct one low-poly diorama. Input is fictional data only. Stage exactly the people and concrete objects in story and setting. First actor id you, never repeat the player by name. Then present cast by exact name. Never stage a location, sky, shoreline, floor, room or landscape as a prop. Each noun must name a physical object from the prose with distinctive material or color, e.g. chipped enamel mug, folding chair, brass microscope. No generic equipment, scenery, vehicle, item or object. For new people give appearance (age band, build, outfit/hair/skin #rrggbb, accessory, hairstyle crop/side part/curls/bun/bob/long/bald, clothing style shirt/blazer/hoodie/apron); omit for known people. action talk/listen/give/receive/point/walk_toward/walk_away/celebrate/slump/argue/hug/work/sit/wait, target the exact id of the person or prop being addressed or used, mood. For seated work choose sit, target the device or document being used, anchor the desk and chair to the seated actor and put the device on that desk. For standing work choose work. Give separate objects distinct ids even when two people hold the same kind of object. Extract up to four visible objects from the current action and setting, not future options. Prefer crop rows, seed sack, rake and irrigation pipe for cultivation, desk and monitor for office work, whiteboard and classroom seats for teaching, hospital bed, microphone stand, market stall or workbench where appropriate. Never pad with containers or furniture. Stage the action being performed: work with a tool, talk to a listener, point at a board when presenting. Use exact landmark labels as ids. Specific short nouns, category, anchor actor or prop id, relation behind/in_front_of/left_of/right_of/near/on/under/inside/held_by/far_background. Use held_by only for a single small hand tool or personal item explicitly in hand, on for desk items, behind for vehicles and buildings. For each actor and freestanding prop give position {x,z} in metres, camera looking toward -Z. Right is +X. Place the player near (0,1), other actors at least 1.75m apart within x +/-3.5 and z -0.6 to 1.4. Arrange a readable triangle for conversations. Place backdrop props at z -3 to -1. Keep faces visible. Omit coordinates for held or supported items. Scale near 1. Shot close/street/wide/aerial, focal id. For unusual objects that lack a recognizable model, include a custom prefab, omit category and catalog, and preserve the proportions of the object: same id, up to 3 models of up to 8 parts each, shape box/cylinder/sphere/cone/torus/capsule, position and size xyz triples in local unit coordinates, hex color. Omit unused fields.`
+          : instructions,
+      );
     const opts = {
       maxSteps: 1,
       modelSettings: { maxRetries: 0 },
-      ...(model.providerOptions && { providerOptions: model.providerOptions }),
       abortSignal: AbortSignal.any([
         request.signal,
         AbortSignal.timeout(40000),
@@ -234,51 +233,72 @@ export async function POST(request: Request) {
               model.id,
               opts.abortSignal,
               async (id, abortSignal, started) => {
-                const stream = await createAgent(id).stream<Parsed>(task, {
-                  ...opts,
-                  abortSignal,
-                  structuredOutput: { schema },
-                });
+                const start = Date.now();
+                const record = (counts?: TokenCounts) => {
+                  const usage = tokenRecord(
+                    id,
+                    body.kind,
+                    Date.now() - start,
+                    counts,
+                  );
+                  console.info("Branch tokens", JSON.stringify(usage));
+                  if (!request.signal.aborted) send({ usage });
+                };
+                const stream = await createAgent(id)
+                  .stream<Parsed>(task, {
+                    ...opts,
+                    providerOptions: optionsFor(id),
+                    abortSignal,
+                    structuredOutput: { schema },
+                  })
+                  .catch((error) => {
+                    record();
+                    throw error;
+                  });
                 let previous = "";
-                for await (const part of stream.objectStream) {
-                  abortSignal.throwIfAborted();
-                  const partial = part as Record<string, unknown>;
-                  const draft =
-                    body.kind === "stage"
-                      ? partial
-                      : body.kind === "open"
-                        ? partial.moment
-                        : custom
-                          ? partial.next
-                          : partial;
-                  if (custom && partial.via && !draft) {
-                    started();
-                    send({ partial: { via: partial.via } });
+                try {
+                  for await (const part of stream.objectStream) {
+                    abortSignal.throwIfAborted();
+                    const partial = part as Record<string, unknown>;
+                    const draft =
+                      body.kind === "stage"
+                        ? partial
+                        : body.kind === "open"
+                          ? partial.moment
+                          : custom
+                            ? partial.next
+                            : partial;
+                    if (custom && partial.via && !draft) {
+                      started();
+                      send({ partial: { via: partial.via } });
+                    }
+                    if (!draft || typeof draft !== "object") continue;
+                    const { title, story, world } = draft as Record<
+                      string,
+                      unknown
+                    >;
+                    const value =
+                      body.kind === "stage"
+                        ? draft
+                        : {
+                            title,
+                            story:
+                              typeof story === "string"
+                                ? sceneText(story)
+                                : story,
+                            world: "choices" in draft ? world : undefined,
+                            profile: partial.profile,
+                            via: custom ? partial.via : undefined,
+                          };
+                    const json = JSON.stringify(value);
+                    if (json !== previous) {
+                      started();
+                      send({ partial: value });
+                      previous = json;
+                    }
                   }
-                  if (!draft || typeof draft !== "object") continue;
-                  const { title, story, world } = draft as Record<
-                    string,
-                    unknown
-                  >;
-                  const value =
-                    body.kind === "stage"
-                      ? draft
-                      : {
-                          title,
-                          story:
-                            typeof story === "string"
-                              ? sceneText(story)
-                              : story,
-                          world: "choices" in draft ? world : undefined,
-                          profile: partial.profile,
-                          via: custom ? partial.via : undefined,
-                        };
-                  const json = JSON.stringify(value);
-                  if (json !== previous) {
-                    started();
-                    send({ partial: value });
-                    previous = json;
-                  }
+                } finally {
+                  record(await stream.totalUsage.catch(() => undefined));
                 }
                 if (filtered(await stream.finishReason)) throw new Blocked();
                 const parsed = schema.parse(await stream.object);

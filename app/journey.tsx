@@ -393,7 +393,7 @@ export default function Journey({
       const resolve = (choice?: Choice) =>
         choice ? applyChanges(snapshot, choice.changes, base.cast) : snapshot;
       setDraft("");
-      // Once Gemini starts the next moment, via is closed. Validate and
+      // Once the model starts the next moment, via is closed. Validate and
       // present it while the remaining choices are still in flight.
       let reveal: (choice: Choice) => void;
       const early = new Promise<Choice>((resolve) => {
@@ -771,12 +771,12 @@ export default function Journey({
           <section key="limits" className="landing-view" aria-labelledby="limits-title">
             <div className="limit-notice">
               <p className="limit-label">
-                <Clock3 size={17} aria-hidden="true" /> Free-tier API limits
+                <Clock3 size={17} aria-hidden="true" /> Shared API limits
               </p>
               <h1 className="ask" id="limits-title">Before you begin</h1>
               <p>
-                Branch uses Gemini’s free API tier to write your story and build
-                each 3D scene. Everyone shares the same pool of requests.
+                Everyone shares a daily request limit. Writing your story and
+                building each 3D scene can take several requests.
               </p>
               <p>
                 If the app is busy, a new year or scene may take longer or fail
@@ -827,8 +827,7 @@ export default function Journey({
             )}
             {!ai && (
               <p className="note">
-                Set GOOGLE_GENERATIVE_AI_API_KEY for Gemini or configure
-                STORY_MODEL with its provider’s API key.
+                Set OPENAI_API_KEY for Luna or GOOGLE_GENERATIVE_AI_API_KEY for Gemini.
               </p>
             )}
             {error && <Alert text={error} />}

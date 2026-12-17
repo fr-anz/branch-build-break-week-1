@@ -1,13 +1,17 @@
-// The story model is "provider/model", e.g. "openrouter/z-ai/glm-5.3:free".
-// STORY_MODEL wins; GEMINI_MODEL stays supported as "google/<GEMINI_MODEL>".
-// Returns null when the provider's key is missing.
+import "server-only";
+// STORY_MODEL overrides automatic selection. GEMINI_MODEL selects the Google backup.
 const keys: Record<string, string> = {
+  openai: "OPENAI_API_KEY",
   google: "GOOGLE_GENERATIVE_AI_API_KEY",
   openrouter: "OPENROUTER_API_KEY",
 };
 
-const primary = "google/gemini-3.5-flash-lite";
-const fallback = "google/gemini-3.1-flash-lite";
+const luna = "openai/gpt-5.6-luna";
+const flash = "google/gemini-3.5-flash-lite";
+const gemini = () =>
+  process.env.GEMINI_MODEL?.trim()
+    ? "google/" + process.env.GEMINI_MODEL.trim()
+    : flash;
 
 const safetySettings = [
   "HARM_CATEGORY_HATE_SPEECH",
@@ -25,47 +29,57 @@ export const filtered = (finishReason: unknown) =>
 export function storyModel() {
   const id =
     process.env.STORY_MODEL?.trim() ||
-    (process.env.GEMINI_MODEL?.trim()
-      ? "google/" + process.env.GEMINI_MODEL.trim()
-      : primary);
+    (process.env.OPENAI_API_KEY?.trim() ? luna : gemini());
+  const [provider, ...rest] = id.split("/");
+  const key = keys[provider];
+  if (!rest.join("/") || !key || !process.env[key]?.trim()) return null;
+  return { id, provider, providerOptions: optionsFor(id) };
+}
+
+export function optionsFor(id: string) {
   const [provider, ...rest] = id.split("/");
   const name = rest.join("/");
-  const key = keys[provider];
-  if (!name || !key || !process.env[key]) return null;
   const effort =
     (["minimal", "low", "medium", "high"] as const).find(
       (e) => e === process.env.STORY_REASONING,
-    ) ?? "low";
+    ) ?? (id === luna ? "minimal" : "low");
   const providerOptions:
     | Record<
         string,
         Record<
           string,
-          | string
-          | Record<string, string | number>
-          | Record<string, string>[]
+          string | Record<string, string | number> | Record<string, string>[]
         >
       >
     | undefined =
     provider === "openrouter"
       ? { openrouter: { reasoning: { effort } } }
-      : provider === "google"
+      : provider === "openai"
         ? {
-            google: {
-              safetySettings,
-              ...(/flash/i.test(name) && {
-                thinkingConfig: !/gemini-3/i.test(name)
-                  ? { thinkingBudget: 0 }
-                  : {
-                      thinkingLevel: /flash-lite/i.test(name)
-                        ? "minimal"
-                        : "low",
-                    },
-              }),
+            openai: {
+              reasoningEffort:
+                process.env.STORY_REASONING === "none" || effort === "minimal"
+                  ? "none"
+                  : effort,
             },
           }
-        : undefined;
-  return { id, provider, providerOptions };
+        : provider === "google"
+          ? {
+              google: {
+                safetySettings,
+                ...(/flash/i.test(name) && {
+                  thinkingConfig: !/gemini-3/i.test(name)
+                    ? { thinkingBudget: 0 }
+                    : {
+                        thinkingLevel: /flash-lite/i.test(name)
+                          ? "minimal"
+                          : "low",
+                      },
+                }),
+              },
+            }
+          : undefined;
+  return providerOptions;
 }
 
 export async function generateWithFallback<T>(
@@ -79,7 +93,13 @@ export async function generateWithFallback<T>(
   kind: "story" | "stage" = "story",
 ): Promise<T> {
   signal.throwIfAborted();
-  if (id !== primary) return generate(id, signal, () => {});
+  const fallback =
+    id === luna && process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim()
+      ? gemini()
+      : id === flash
+        ? "google/gemini-3.1-flash-lite"
+        : undefined;
+  if (!fallback) return generate(id, signal, () => {});
 
   // Reserve half the request deadline for failover if the primary stalls.
   const waiting = new AbortController();
