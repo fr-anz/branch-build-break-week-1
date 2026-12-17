@@ -39,7 +39,7 @@ export const worldSchema = z.object({
 export type World = z.infer<typeof worldSchema>;
 
 const cut = (s: string, n: number) => s.trim().slice(0, n);
-const indoor = /\b(cafe|coffee ?shop|office|apartment|flat|bedroom|living room|kitchen|classroom|lecture hall|library|laborator(?:y|ies)|lab|clinic|ward|studio|restaurant|izakaya|ramen (?:shop|bar)|noodle shop|tea ?house|canteen|cafeteria|bistro|lounge|lobby|salon|diner|bar|pub|garage|warehouse|workshop|dorm(?:itory)?|hotel room|meeting room|conference room|boardroom|cubicle|break ?room|gym|basement|attic)\b/i;
+const indoor = /\b(cafe|coffee ?shop|office|apartment|flat|bedroom|living room|kitchen|classroom|lecture hall|library|laborator(?:y|ies)|lab|clinic|ward|studio|restaurant|izakaya|ramen (?:shop|bar)|noodle shop|tea ?house|canteen|cafeteria|bistro|lounge|lobby|salon|diner|bar|pub|garage|warehouse|workshop|dorm(?:itory)?|hotel room|room|observatory|auditorium|conservatory|rehearsal hall|gallery|greenhouse|meeting room|conference room|boardroom|cubicle|break ?room|gym|basement|attic)\b/i;
 const outdoor = /\b(street|road|plaza|square|park|farm|field|market|pier|harbou?r|beach|rooftop|garden|courtyard|terrace|patio|yard|outside|outdoor|exterior)\b/i;
 /** The story model often labels a café or office "city"; stage those indoors. */
 export function indoorBiome(setting: string, biome: World["biome"]): World["biome"] {

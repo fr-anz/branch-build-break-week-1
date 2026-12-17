@@ -266,6 +266,7 @@ export default function Journey({
           restored.profile,
           controller.signal,
           publish(restored.turns.length + 1, controller.signal),
+          restored.prompt,
         );
         const result = await post<TurnResult>(
           {
@@ -344,7 +345,7 @@ export default function Journey({
         setScenes({});
         runId.current = crypto.randomUUID();
         const signal = requests.current.signal;
-        const direct = director(1, {}, undefined, signal, publish(1, signal));
+        const direct = director(1, {}, undefined, signal, publish(1, signal), text);
         const data = await post<Opening>(
           { kind: "open", prompt: text, ground },
           signal,
@@ -428,6 +429,7 @@ export default function Journey({
               base.profile,
               signal,
               publish(year + 1, signal),
+              base.prompt,
             );
           }
           direct(value);

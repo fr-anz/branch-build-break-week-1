@@ -9,7 +9,7 @@ import {
   type Stage,
   type Cast,
 } from "../lib/stage";
-import { profileSchema, type Profile } from "../lib/journey";
+import { START_YEAR, profileSchema, type Profile } from "../lib/journey";
 export type Reading = {
   title?: string;
   story?: string;
@@ -57,22 +57,75 @@ export async function stream<T>(
   throw 502;
 }
 
+// A landmark can carry a stale date from an earlier turn. Do not invent
+// a replacement date or rewrite historical events in the narrative.
+export function sceneWorld(
+  world: World,
+  year: number,
+  story: string,
+  premise: string,
+) {
+  const calendarYear = START_YEAR + year - 1;
+  return {
+    ...world,
+    landmarks: world.landmarks.map((l) => {
+      const match = /^([12]\d{3})\s+(.+)$/.exec(l.label);
+      if (
+        !match ||
+        Number(match[1]) >= calendarYear ||
+        !/\b(schedule|calendar|timetable|roster)\b/i.test(match[2]) ||
+        story.includes(match[1]) ||
+        premise.includes(match[1]) ||
+        /\b(archived?|historical|past|old|previous)\b/i.test(
+          l.label + " " + story,
+        )
+      )
+        return l;
+      return { ...l, label: match[2] };
+    }),
+  };
+}
+
 export function stageBrief(
   year: number,
   story: string,
   world: World,
   cast: Cast,
   profile: Profile,
+  premise = "",
 ) {
-  return JSON.stringify({
+  // Keep the JSON valid even when a long-running story has a large cast.
+  const calendarYear = START_YEAR + year - 1;
+  const brief = {
+    calendarYear,
     year,
     story,
     setting: world.setting,
-    landmarks: world.landmarks,
+    landmarks: sceneWorld(world, year, story, premise).landmarks,
     people: world.characters,
-    known: Object.keys(cast),
+    known: Object.keys(cast).slice(-20),
     profile,
-  }).slice(0, 5000);
+    premise,
+  };
+  let json = JSON.stringify(brief);
+  if (json.length > 5000)
+    json = JSON.stringify({
+      ...brief,
+      known: [],
+      people: world.characters.map((c) => c.name),
+    });
+  if (json.length <= 5000) return json;
+  const compact = {
+    year,
+    calendarYear,
+    story,
+    setting: world.setting,
+    premise,
+  };
+  // Escaped control characters can expand to six bytes in JSON.
+  return JSON.stringify(compact, (_, v) =>
+    typeof v === "string" ? v.replace(/\p{Cc}/gu, " ") : v,
+  );
 }
 
 // A generation owns its preview and stage stream. A late chunk can only affect
@@ -83,6 +136,7 @@ export function director(
   profile: Profile | undefined,
   signal: AbortSignal,
   update: (scene: Scene) => void,
+  premise = "",
 ) {
   let started = false;
   return (data: unknown) => {
@@ -93,8 +147,9 @@ export function director(
     const person = profileSchema.safeParse(profile ?? reading.profile);
     if (!parsed.success || !person.success) return;
     started = true;
-    const w = cleanWorld(parsed.data);
+    const w = sceneWorld(cleanWorld(parsed.data), year, reading.story, premise);
     const registry = { you: player(person.data), ...cast };
+    const opening = year === 1 ? premise : "";
     const fallback = lightStage(
       {
         ...w,
@@ -104,9 +159,17 @@ export function director(
       },
       registry,
       reading.story,
+      opening,
     );
     update({ reading, stage: fallback });
-    const brief = stageBrief(year, reading.story, w, registry, person.data);
+    const brief = stageBrief(
+      year,
+      reading.story,
+      w,
+      registry,
+      person.data,
+      premise,
+    );
     const show = (draft: unknown, complete = false) => {
       const result = stageSchema.partial().safeParse(draft);
       if (!result.success || !result.data.actors?.length) return;
@@ -123,6 +186,7 @@ export function director(
         ),
         registry,
         reading.story,
+        opening,
       );
       update({ reading, stage, complete });
     };

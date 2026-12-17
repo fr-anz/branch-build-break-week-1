@@ -287,11 +287,29 @@ export function identifyPlayer(input: Partial<Draft>, name: string) {
     props: input.props?.map((p) => ({ ...p, anchor: id(p.anchor) })),
   };
 }
+const handheld = new Set([
+  "rake",
+  "book",
+  "letter",
+  "phone",
+  "microphone",
+  "hammer",
+  "flask",
+  "mug",
+  "key",
+  "medal",
+  "compass",
+  "pick",
+  "trophy",
+  "camera",
+]);
+
 export function cleanStage(
   world: World,
   input: Partial<Draft>,
   cast: Cast = {},
   story?: string,
+  opening = "",
 ) {
   input = identifyPlayer(input, "you");
   const actors = [] as (Omit<Draft["actors"][number], "appearance"> & {
@@ -341,7 +359,7 @@ export function cleanStage(
     !office &&
     !teaching &&
     world.biome === "interior" &&
-    /caf[eé]|coffee ?shop|izakaya|restaurant|diner|bistro|pub|ramen|tea ?house/i.test(
+    /caf[eé]|coffee ?shop|izakaya|restaurant|diner|bistro|\bpub\b|ramen|tea ?house/i.test(
       location + " " + (story ?? ""),
     );
   const customIds = new Set(
@@ -352,12 +370,18 @@ export function cleanStage(
   );
   for (const raw of input.props ?? []) {
     const p = cleanProp(raw);
-    // A generic category such as "tool" must not turn a custom model into a hammer.
+    // A generated recipe for a named part beats partial noun matches
+    // ("telescope handle") and guesses such as catalog="case" for a vase.
     if (
       customIds.has(p.id) &&
-      matchNoun(p.noun, "", p.catalog).model === "unknown"
-    )
+      (matchNoun(p.noun).model === "unknown" ||
+        /\b(handle|knob|valve|wheel|lens|strap|lid|pedal|dial|switch)$/i.test(
+          p.noun,
+        ))
+    ) {
+      p.catalog = "@prefab";
       p.category = "";
+    } else if (p.catalog === "@prefab") p.catalog = "";
     const holder = actors.find((a) => a.holding === p.id);
     if (holder) Object.assign(p, { anchor: holder.id, relation: "held_by" });
     const model = kind(p);
@@ -367,7 +391,27 @@ export function cleanStage(
       props.length >= 12
     )
       continue;
-    if (model === "unknown" && !customIds.has(p.id)) continue;
+    if (model === "unknown" && !customIds.has(p.id)) {
+      // Preserve named subjects even if the model invented a catalogue id.
+      // Never turn a whole location or filler into a physical object.
+      if (
+        isPlace(p.noun, p.category) ||
+        /^(?:mystery |generic )?(?:object|equipment|item|thing|prop|furniture|vehicle|hall|floor|wall|ceiling|sky)$/i.test(
+          p.noun,
+        )
+      )
+        continue;
+      if (
+        p.id !== input.focal &&
+        !actors.some((a) => a.target === p.id || a.holding === p.id) &&
+        !world.landmarks.some(
+          (l) => l.label.toLowerCase() === p.id.toLowerCase(),
+        ) &&
+        !p.catalog &&
+        !story?.toLowerCase().includes(p.noun.toLowerCase())
+      )
+        continue;
+    }
     if (story !== undefined) {
       if (
         world.biome === "interior" &&
@@ -404,9 +448,13 @@ export function cleanStage(
     ids.add(p.id);
     props.push(p);
   }
-  function ensure(noun: string, relation = "behind") {
+  function ensure(noun: string, relation = "behind", owner?: string) {
     const model = matchNoun(noun).model;
-    const existing = props.find((p) => kind(p) === model);
+    const existing = props.find(
+      (p) =>
+        kind(p) === model &&
+        (!owner || p.relation !== "held_by" || p.anchor === owner),
+    );
     if (existing) return existing;
     if (props.length >= 12) return;
     let id: string = model;
@@ -417,6 +465,108 @@ export function cleanStage(
     return p;
   }
   if (story !== undefined) {
+    // Recover omitted foreground objects from present landmarks. Never
+    // import a previous year's action into a new location.
+    for (const landmark of world.landmarks) {
+      const model = matchNoun(landmark.label).model;
+      if (
+        [
+          "piano",
+          "easel",
+          "telescope",
+          "microscope",
+          "guitar",
+          "whiteboard",
+          "sewing_machine",
+          "pottery_wheel",
+        ].includes(model)
+      )
+        ensure(landmark.label);
+    }
+    function subject(index: number) {
+      const clause = opening
+        .slice(0, index)
+        .split(/[.!?;]/)
+        .at(-1)!
+        .toLowerCase();
+      let actor = actors[0],
+        last = -1;
+      for (const word of clause.matchAll(/[\p{L}\p{N}_’-]+/gu)) {
+        if (word[0] === "i" || word[0] === "i’m") last = word.index;
+      }
+      for (const other of actors.slice(1)) {
+        const name = other.id.toLowerCase();
+        const at = clause.lastIndexOf(name);
+        if (
+          at > last &&
+          !/[\p{L}\p{N}_]/u.test(clause[at - 1] ?? "") &&
+          !/[\p{L}\p{N}_]/u.test(clause[at + name.length] ?? "")
+        ) {
+          actor = other;
+          last = at;
+        }
+      }
+      return actor;
+    }
+    const seated =
+      /\b(?:sit(?:ting)?|seated) (?:down )?(?:at|by|before|in front of) (?:an? |the |my )?([^,.;!?]{1,42})/i.exec(
+        opening,
+      );
+    const stationNoun = seated?.[1]
+      .split(/\b(?:and|while|in|beside|with|near|at|to)\b/i)[0]
+      .trim();
+    const target = stationNoun && matchNoun(stationNoun).model;
+    if (
+      stationNoun &&
+      target &&
+      [
+        "piano",
+        "table",
+        "workbench",
+        "laptop",
+        "sewing_machine",
+        "pottery_wheel",
+      ].includes(target)
+    ) {
+      const station = ensure(stationNoun);
+      if (station && seated) {
+        Object.assign(subject(seated.index), {
+          action: "sit",
+          target: station.id,
+        });
+        if (
+          /\b(black|white|red|green|blue|silver|yellow|gold|brown)\b/i.test(
+            stationNoun,
+          )
+        ) {
+          station.noun = stationNoun;
+          station.color = undefined;
+        }
+      }
+    }
+    // Use explicit ownership if the scene planner omitted a hand prop.
+    for (const hit of opening.matchAll(
+      /\b(?:holding|holds?|carrying|carries) (?:an? |the |my )?([^,.;!?]{1,40})/gi,
+    )) {
+      const noun = hit[1]
+        .split(/\b(?:and|while|beside|near|at|in|to|with)\b/i)[0]
+        .trim();
+      const model = matchNoun(noun).model;
+      if (!handheld.has(model)) continue;
+      const holder = subject(hit.index);
+      const item =
+        props.find(
+          (p) =>
+            p.relation === "held_by" &&
+            p.anchor === holder.id &&
+            (kind(p) === model ||
+              (["book", "letter"].includes(model) &&
+                ["book", "letter"].includes(kind(p)))),
+        ) ?? ensure(noun, "near", holder.id);
+      if (item)
+        Object.assign(item, { noun, relation: "held_by", anchor: holder.id });
+    }
+
     if (
       farm ||
       /\b(till(?:ing)? the soil|plow(?:ing)? the field|sow(?:ing)? seeds)\b/i.test(
@@ -442,12 +592,17 @@ export function cleanStage(
     } else if (teaching) {
       ensure("Whiteboard");
       ensure("Classroom seats", "right_of");
-      if (/teach|present|explain/i.test(story)) actors[0].action = "point";
+      if (actors[0].action !== "sit" && /teach|present|explain/i.test(story))
+        actors[0].action = "point";
     } else if (/hospital ward|patient room|bedside/i.test(location))
       ensure("Hospital bed");
     else if (/marketplace|market stall|street market/i.test(location))
       ensure("Market stall");
-    else if (/workshop|repair shop/i.test(location)) ensure("Workbench");
+    else if (
+      /workshop|repair shop/i.test(location) &&
+      !/arts? center|music|dance|theat/i.test(location)
+    )
+      ensure("Workbench", "right_of");
     else if (/concert|music stage|performance stage/i.test(location)) {
       ensure("Stage");
       ensure("Mic stand", "right_of");
@@ -459,7 +614,23 @@ export function cleanStage(
     /\b(stall|table|market|sell|selling)\b/i.test(story)
   )
     ensure("Fresh produce");
-  for (const a of actors) a.holding = "";
+  for (const a of actors) {
+    a.holding = "";
+    if (
+      a.action === "sit" &&
+      !props.some(
+        (p) => kind(p) === "chair" && (p.anchor === a.id || p.id === a.target),
+      ) &&
+      props.length < 12
+    ) {
+      let id = a.id.slice(0, 32) + " seat";
+      while (ids.has(id)) id += "_";
+      ids.add(id);
+      props.push(
+        cleanProp({ id, noun: "Chair", anchor: a.id, relation: "behind" }),
+      );
+    }
+  }
   for (const p of props) {
     const model = kind(p);
     const tableItem = [
@@ -470,6 +641,7 @@ export function cleanStage(
       "phone",
       "flask",
       "microscope",
+      "sewing_machine",
     ].includes(model);
     if (
       tableItem &&
@@ -479,21 +651,34 @@ export function cleanStage(
         props.some(
           (q) =>
             q.id === p.anchor &&
-            ["table", "workbench", "crate", "platform"].includes(kind(q)),
+            [
+              "table",
+              "workbench",
+              "display_stand",
+              "crate",
+              "platform",
+              "piano",
+            ].includes(kind(q)),
         )
       )
     ) {
-      const table = props.find(
-        (q) => kind(q) === "table" || kind(q) === "workbench",
-      );
+      const table =
+        props.find((q) => kind(q) === "table" || kind(q) === "workbench") ??
+        (story && world.biome === "interior"
+          ? ensure("Table", "right_of")
+          : undefined);
       if (table) Object.assign(p, { relation: "on", anchor: table.id });
     }
     if (model === "laptop" || model === "monitor") {
       const desk =
         props.find(
-          (q) => q.id === p.anchor && ["table", "workbench"].includes(kind(q)),
+          (q) =>
+            q.id === p.anchor &&
+            ["table", "workbench", "display_stand"].includes(kind(q)),
         ) ??
-        props.find((q) => ["table", "workbench"].includes(kind(q))) ??
+        props.find((q) =>
+          ["table", "workbench", "display_stand"].includes(kind(q)),
+        ) ??
         ensure("Desk");
       if (desk) Object.assign(p, { relation: "on", anchor: desk.id });
     }
@@ -501,22 +686,7 @@ export function cleanStage(
     const actor = actors.find((a) => a.id === p.anchor) ?? actors[0];
     if (
       actor.holding ||
-      ![
-        "rake",
-        "book",
-        "letter",
-        "phone",
-        "microphone",
-        "hammer",
-        "flask",
-        "mug",
-        "key",
-        "medal",
-        "compass",
-        "pick",
-        "trophy",
-        "camera",
-      ].includes(model)
+      (!(model === "unknown" && customIds.has(p.id)) && !handheld.has(model))
     ) {
       p.relation = "near";
       continue;
@@ -524,6 +694,11 @@ export function cleanStage(
     p.anchor = actor.id;
     actor.holding = p.id;
   }
+  // Break dangling references before layout and before serializing a replay.
+  for (const p of props)
+    if (!ids.has(p.anchor!) || p.anchor === p.id)
+      Object.assign(p, { anchor: "you", relation: "near" });
+  for (const a of actors) if (!ids.has(a.target!)) a.target = "";
   const prefabs = (input.prefabs ?? []).slice(0, 3).map((f) => ({
     id: trim(f.id),
     parts: f.parts.slice(0, 8).map((p) => ({
@@ -549,7 +724,7 @@ export function remember(cast: Cast, stage: Stage): Cast {
     ...cast,
   };
 }
-export function lightStage(w: World, cast: Cast, story = "") {
+export function lightStage(w: World, cast: Cast, story = "", opening = "") {
   return cleanStage(
     w,
     {
@@ -569,6 +744,7 @@ export function lightStage(w: World, cast: Cast, story = "") {
     },
     cast,
     story,
+    opening,
   );
 }
 export function shift(w: World, changes: Change[]) {
@@ -762,16 +938,16 @@ export function layout(stage: Stage) {
     );
     const desk = stage.props.find(
       (p) =>
-        ["table", "workbench"].includes(kind(p)) &&
+        ["table", "workbench", "piano"].includes(kind(p)) &&
         !stations.has(p.id) &&
         (target
           ? target === p || target.anchor === p.id
           : p.anchor === actor.id),
     );
-    if (!desk || actor.holding) continue;
+    if (!desk || (actor.holding && actor.action !== "sit")) continue;
     const person = map.get(actor.id)!;
     person.d = 0.62;
-    person.yaw = person.x > 0 ? 0.55 : -0.55;
+    person.yaw = kind(desk) === "piano" ? Math.PI : person.x > 0 ? 0.55 : -0.55;
     stations.set(desk.id, person);
   }
 
@@ -813,8 +989,17 @@ export function layout(stage: Stage) {
     const surface =
       p.relation === "on" &&
       parent &&
-      ["table", "workbench", "platform", "crate"].includes(kind(parent));
-    if (parent) place(parent);
+      [
+        "table",
+        "workbench",
+        "display_stand",
+        "platform",
+        "crate",
+        "piano",
+      ].includes(kind(parent));
+    // "Near" is symmetric. Placing its neighbor first can let a backdrop
+    // take the space reserved for the focal object in a reciprocal pair.
+    if (parent && p.relation !== "near") place(parent);
     const flat = surface && ["book", "letter", "phone"].includes(model);
     if (flat) [height, depth] = [depth, height];
     const a = map.get(p.anchor!) ?? map.get("you")!;
@@ -831,7 +1016,11 @@ export function layout(stage: Stage) {
       ? (a.h / 1.94) *
         (model === "rake"
           ? 1
-          : Math.min(1, 0.4 / Math.max(width, height, depth)))
+          : Math.min(
+              1,
+              (model === "unknown" ? 0.4 * Math.min(1, p.scale ?? 1) : 0.4) /
+                Math.max(width, height, depth),
+            ))
       : Math.min(
           p.scale ?? 1,
           1.2,
@@ -906,8 +1095,13 @@ export function layout(stage: Stage) {
           items.find((q) => q.id === operator?.target) ??
           items.find((q) => ["laptop", "monitor"].includes(kind(q)));
         const offset = active ? surfaceOffset(items, active, w) : 0;
-        x = worker.x + Math.sign(worker.yaw) * 0.36 - offset;
-        z = worker.z + worker.d / 2 + d / 2 + 0.15;
+        if (model === "piano") {
+          x = worker.x;
+          z = worker.z - worker.d / 2 - d / 2 - 0.15;
+        } else {
+          x = worker.x + Math.sign(worker.yaw) * 0.36 - offset;
+          z = worker.z + worker.d / 2 + d / 2 + 0.15;
+        }
       } else if (side) {
         x = a.x + side * ((a.w + w) / 2 + 0.18);
       } else if (p.relation === "in_front_of") {
@@ -925,6 +1119,17 @@ export function layout(stage: Stage) {
         else if (p.relation !== "far_background") z = p.position.z;
       }
       if (boat) z = back - d / 2;
+      // A large upright tool shared by two people should sit between them,
+      // outside their footprints, instead of hiding behind the second person.
+      if (["telescope", "easel", "pottery_wheel"].includes(model)) {
+        const operators = cast
+          .filter((c) => c.target === p.id)
+          .map((c) => map.get(c.id)!);
+        if (operators.length) {
+          x = operators.reduce((sum, o) => sum + o.x, 0) / operators.length;
+          z = Math.min(...operators.map((o) => o.z - o.d / 2)) - d / 2 - 0.16;
+        }
+      }
       // Search nearest free spaces across the stage, then behind it.
       const start = x;
       const obscuresFace = () =>
@@ -949,7 +1154,11 @@ export function layout(stage: Stage) {
       ) {
         const step = i % 16;
         if (step === 15) {
-          z += (worker || p.relation === "in_front_of" ? 1 : -1) * (d + 0.25);
+          z +=
+            ((worker && model !== "piano") || p.relation === "in_front_of"
+              ? 1
+              : -1) *
+            (d + 0.25);
           x = start;
         } else
           x =
@@ -974,7 +1183,7 @@ export function layout(stage: Stage) {
   for (const actor of cast) {
     if (
       !actor.target ||
-      actor.holding ||
+      (actor.holding && actor.target === actor.holding) ||
       !["point", "walk_toward", "walk_away", "work"].includes(actor.action)
     )
       continue;

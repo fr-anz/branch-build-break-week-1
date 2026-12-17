@@ -141,12 +141,12 @@ export function workshop() {
       gold,
       brown: wood,
     };
-    const c =
+    const tint =
       p.color ??
       Object.entries(named).find(([key]) =>
         p.noun.toLowerCase().includes(key),
-      )?.[1] ??
-      "#298c99";
+      )?.[1];
+    const c = tint ?? "#298c99";
     const sides = [-1, 1];
     function cross() {
       box(0, 0.62, 0.515, 0.33, 0.09, 0.04, red);
@@ -156,10 +156,113 @@ export function workshop() {
       for (const part of custom.parts) {
         const [x, y, z] = part.position,
           [w, h, d] = part.size;
-        add(part.shape, x, y, z, w, h, d, part.color);
+        if (part.shape === "torus" && h < d && h < w)
+          add("torus", x, y, z, w, d, h, part.color, 0, Math.PI / 2);
+        else add(part.shape, x, y, z, w, h, d, part.color);
       }
     else
       switch (m) {
+        case "piano": {
+          // Cabinet, recessed keyboard, music rack, brass hardware and pedals.
+          const finish =
+            tint ?? (/walnut|oak|wood/i.test(p.noun) ? wood : "#262231");
+          box(0, 0.59, -0.125, 1.56, 1.18, 0.4, finish);
+          box(0, 1.19, -0.125, 1.61, 0.06, 0.45, finish);
+          box(0, 1.145, 0.09, 1.51, 0.012, 0.014, gold);
+          box(0, 0.71, 0.21, 1.56, 0.105, 0.39, finish);
+          box(0, 0.91, 0.104, 0.79, 0.26, 0.04, wood);
+          for (const side of sides) {
+            box(0.74 * side, 0.395, 0.25, 0.09, 0.79, 0.12, finish);
+            box(0.74 * side, 0.044, 0.06, 0.12, 0.088, 0.58, finish);
+            box(
+              0.17 * side,
+              0.945,
+              0.14,
+              0.32,
+              0.21,
+              0.012,
+              white,
+              side * 0.04,
+            );
+            for (let i = 0; i < 4; i++)
+              box(
+                0.17 * side,
+                0.91 + i * 0.024,
+                0.149,
+                0.24,
+                0.008,
+                0.005,
+                dark,
+              );
+          }
+          for (let k = 0; k < 35; k++) {
+            const x = (k - 17) * 0.039;
+            box(x, 0.774, 0.25, 0.037, 0.041, 0.275, white);
+            if (![2, 6].includes(k % 7))
+              box(x + 0.0195, 0.811, 0.21, 0.023, 0.046, 0.177, "#14131b");
+          }
+          for (let k = -1; k <= 1; k++)
+            box(k * 0.075, 0.069, 0.164, 0.042, 0.034, 0.18, gold);
+          break;
+        }
+        case "telescope":
+          for (const side of sides)
+            tube(side * 0.24, 0.59, 0, 0.06, 1.28, 0.06, wood, side * 0.39);
+          tube(0, 0.59, -0.24, 0.06, 1.28, 0.06, wood, 0, 0.39);
+          tube(0, 1.23, 0, 0.115, 0.27, 0.115, dark);
+          ball(0, 1.18, 0, 0.22, 0.22, 0.22, dark);
+          tube(0, 1.38, 0, 0.23, 1.12, 0.23, gold, -1.08);
+          tube(0.48, 1.64, 0, 0.285, 0.11, 0.285, dark, -1.08);
+          tube(0.54, 1.67, 0, 0.23, 0.025, 0.23, glass, -1.08);
+          tube(-0.52, 1.1, 0, 0.09, 0.18, 0.09, dark, -1.08);
+          break;
+        case "easel":
+          for (const side of sides)
+            box(side * 0.22, 0.82, 0, 0.06, 1.7, 0.07, wood, side * 0.21);
+          box(0, 0.75, -0.26, 0.06, 1.57, 0.06, wood, 0, 0.34);
+          box(0, 0.57, 0.08, 0.96, 0.065, 0.24, wood);
+          box(0, 1.04, 0.09, 0.87, 0.88, 0.06, white);
+          box(0, 1.16, 0.126, 0.78, 0.55, 0.018, "#83b4cb");
+          ball(0.19, 1.26, 0.144, 0.18, 0.18, 0.02, gold);
+          box(0, 0.81, 0.14, 0.78, 0.34, 0.026, "#448267");
+          break;
+        case "sewing_machine":
+          box(0, 0.04, 0, 0.59, 0.08, 0.31, white);
+          box(0.2, 0.22, 0, 0.15, 0.34, 0.22, c);
+          box(0, 0.35, 0, 0.55, 0.14, 0.21, white);
+          box(-0.21, 0.27, 0, 0.13, 0.17, 0.19, c);
+          tube(-0.21, 0.14, 0, 0.012, 0.13, 0.012, dark);
+          tube(0.14, 0.45, 0, 0.063, 0.08, 0.063, red);
+          tube(0.295, 0.33, 0, 0.095, 0.06, 0.095, dark, Math.PI / 2);
+          break;
+        case "pottery_wheel":
+          tube(0, 0.31, 0, 0.52, 0.62, 0.52, c);
+          tube(0, 0.635, 0, 0.72, 0.07, 0.72, dark);
+          tube(0, 0.684, 0, 0.58, 0.038, 0.58, white);
+          ball(0, 0.792, 0, 0.29, 0.23, 0.29, "#ae6143");
+          add("torus", 0, 0.9, 0, 0.19, 0.19, 0.12, wood, 0, Math.PI / 2);
+          break;
+        case "unknown": {
+          // A missing recipe gets a visible, labelled stand-in. Generated
+          // prefabs above always take precedence over these coarse shapes.
+          if (/vase|jar|jug|pot|urn|vessel/i.test(p.noun)) {
+            ball(0, 0.42, 0, 0.8, 0.84, 0.8, c);
+            tube(0, 0.82, 0, 0.36, 0.37, 0.36, c);
+            add("torus", 0, 1, 0, 0.43, 0.43, 0.18, gold, 0, Math.PI / 2);
+          } else if (
+            /device|machine|console|printer|radio|meter/i.test(p.noun)
+          ) {
+            box(0, 0.37, 0, 1, 0.74, 0.58, c);
+            box(-0.11, 0.46, 0.296, 0.6, 0.39, 0.028, glass);
+            for (const y of [0.26, 0.48])
+              ball(0.32, y, 0.31, 0.11, 0.11, 0.06, gold);
+          } else {
+            box(0, 0.07, 0, 0.91, 0.14, 0.91, wood);
+            add("cone", 0, 0.38, 0, 0.82, 0.51, 0.82, c);
+            ball(0, 0.73, 0, 0.46, 0.46, 0.46, gold);
+          }
+          break;
+        }
         case "car":
         case "car_suv":
         case "truck": {
@@ -347,6 +450,11 @@ export function workshop() {
           if (m === "hospital") cross();
           break;
         }
+        case "display_stand":
+          box(0, 0.05, 0, 0.98, 0.1, 0.57, dark);
+          box(0, 0.48, 0, 0.24, 0.84, 0.22, wood);
+          box(0, 0.895, 0, 1.25, 0.09, 0.6, wood);
+          break;
         case "table":
         case "bed":
         case "bench":
@@ -464,6 +572,15 @@ export function workshop() {
             cover.box(0.83, 0, 0.053, 0.05, 1.04, 0.048, gold);
           }
           box(-0.43, 0.5, 0.5, 0.09, 1, 0.1, wood);
+          if (/sheet music|music score/i.test(p.noun)) {
+            for (let i = 0; i < 5; i++)
+              box(0, 0.37 + i * 0.068, 0.514, 0.84, 0.012, 0.02, dark);
+            for (const x of [-0.25, 0, 0.25]) {
+              ball(x, 0.47 + x * 0.3, 0.54, 0.095, 0.08, 0.02, dark);
+              box(x + 0.04, 0.56 + x * 0.3, 0.54, 0.018, 0.19, 0.018, dark);
+            }
+            break;
+          }
           for (let i = 0; i < 3; i++)
             box(0.04, 0.7 - i * 0.1, 0.51, 0.57, 0.04, 0.02, dark);
           break;
@@ -665,6 +782,27 @@ export function workshop() {
             box(i, 0.78, 0, 0.09, 0.68, 1, glass);
             for (const j of sides)
               tube(0.88 * i, 0.25, j * 0.4, 0.09, 0.5, 0.09, dark);
+          }
+          break;
+        case "music_stand":
+          tube(0, 0.025, 0, 0.45, 0.05, 0.45, dark);
+          tube(0, 0.56, 0, 0.036, 1.1, 0.036, dark);
+          box(0, 1.14, 0, 0.65, 0.4, 0.032, dark, 0, -0.22);
+          box(0, 0.95, 0.075, 0.65, 0.03, 0.1, dark);
+          if (/sheet|score|paper/i.test(p.state ?? "")) {
+            for (const side of sides) {
+              box(0.14 * side, 1.14, 0.025, 0.26, 0.35, 0.012, white, 0, -0.22);
+              for (let i = -3; i <= 3; i++)
+                box(
+                  0.14 * side,
+                  1.14 + i * 0.035,
+                  0.034 - i * 0.008,
+                  0.2,
+                  0.006,
+                  0.006,
+                  dark,
+                );
+            }
           }
           break;
         case "mic_stand":

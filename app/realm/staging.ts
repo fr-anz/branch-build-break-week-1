@@ -79,16 +79,23 @@ export function staging(container: HTMLElement, redraw: () => void) {
               )
             : undefined);
         const destination = boxes.get(actor.target || targetProp?.id || "");
-        const typing =
-          !!targetProp &&
+        const instrument =
+          targetProp &&
           matchNoun(targetProp.noun, targetProp.category, targetProp.catalog)
-            .model === "laptop" &&
-          destination === boxes.get(targetProp.id);
+            .model;
+        const piano = instrument === "piano";
+        const typing =
+          (piano || instrument === "laptop") &&
+          destination === boxes.get(targetProp!.id);
         const target = destination
           ? new T.Vector3(
               destination.x - b.x,
-              destination.y - b.y + destination.h * (typing ? 0.24 : 0.76),
-              destination.z - b.z - (typing ? destination.d * 0.12 : 0),
+              destination.y -
+                b.y +
+                destination.h * (piano ? 0.66 : typing ? 0.24 : 0.76),
+              destination.z -
+                b.z +
+                destination.d * (piano ? 0.37 : typing ? -0.12 : 0),
             )
               .applyAxisAngle(new T.Vector3(0, 1, 0), -b.yaw)
               .multiplyScalar(1.94 / b.h)
@@ -144,6 +151,21 @@ export function staging(container: HTMLElement, redraw: () => void) {
       // space so a greeting or a step cannot leave the object behind.
       const hand = hands.get(id);
       const model = matchNoun(prop.noun, prop.category, prop.catalog).model;
+      if (
+        model === "unknown" &&
+        !stage.prefabs.some((f) => f.id === id && f.parts.length)
+      ) {
+        const tag = document.createElement("span");
+        tag.textContent = prop.noun;
+        tag.style.cssText =
+          "position:absolute;white-space:nowrap;max-width:160px;overflow:hidden;text-overflow:ellipsis;border-radius:6px;padding:3px 7px;font:12px system-ui;color:white;background:#191721dc";
+        overlay.append(tag);
+        labels.push({
+          tag,
+          point: new T.Vector3(b.x, b.y + b.h + 0.14, b.z),
+          priority: 1,
+        });
+      }
       if (hand && model !== "rake") {
         const unit = boxes.get(prop.anchor!)!.h / 1.94;
         hand.add(holder);
@@ -152,7 +174,11 @@ export function staging(container: HTMLElement, redraw: () => void) {
         holder.position.set(
           model === "mug" ? (-b.w * 0.36) / unit : 0,
           (-b.h * 0.5) / unit,
-          model === "book" || model === "letter" ? 0.075 : 0,
+          model === "unknown"
+            ? (b.d * 0.44) / unit
+            : model === "book" || model === "letter"
+              ? 0.075
+              : 0,
         );
       }
       if (

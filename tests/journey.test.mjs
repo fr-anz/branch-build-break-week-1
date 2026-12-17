@@ -1021,3 +1021,389 @@ test("regional scenery is tied to the named location and kept outside the play f
   assert.notDeepEqual(sets[0], sets[1]);
   assert.notDeepEqual(sets[1], sets[2]);
 });
+
+const { cleanWorld } = await import("../lib/world.ts");
+test("music room remains indoors even when the story model labels it city", () => {
+  assert.equal(
+    cleanWorld(world("São Paulo neighborhood music room")).biome,
+    "interior",
+  );
+});
+test("the opening piano, seat and score survive staging and layout", () => {
+  const s = cleanStage(
+    cleanWorld(world("Apartment living room")),
+    {
+      actors: [
+        { id: "you", action: "teach", target: "Marina" },
+        { id: "Marina", action: "listen" },
+      ],
+      props: [
+        { id: "main", catalog: "piano_upright", noun: "black upright piano" },
+        {
+          id: "notes",
+          noun: "lesson notebook",
+          relation: "on",
+          anchor: "main",
+        },
+      ],
+    },
+    {},
+    "You teach Marina at home.",
+    "I'm sitting at a black upright piano, teaching Marina, who is beside me holding sheet music.",
+  );
+  const boxes = layout(s);
+  assert.ok(boxes.has("main"));
+  assert.ok([...boxes.values()].some((p) => p.seatFor === "you"));
+  assert.equal(s.actors[0].target, "main");
+  assert.ok(
+    s.props.some(
+      (p) =>
+        p.anchor === "Marina" &&
+        p.relation === "held_by" &&
+        /sheet music/i.test(p.noun),
+    ),
+  );
+  assert.equal(boxes.get("notes").y, boxes.get("main").y + boxes.get("main").h);
+});
+test("a missing model for a focal object does not erase it", () => {
+  const s = cleanStage(
+    world("Observatory"),
+    {
+      props: [
+        { id: "optic", noun: "brass refracting telescope", catalog: "made_up" },
+      ],
+      focal: "optic",
+    },
+    {},
+    "You calibrate the telescope.",
+  );
+  assert.ok(layout(s).has("optic"));
+});
+
+test("custom geometry outranks misleading catalog hints and stays in the hand", () => {
+  for (const [noun, catalog] of [
+    ["blue glass vase", "case"],
+    ["brass telescope handle", "custom"],
+  ]) {
+    const stage = cleanStage(
+      world("Glass workshop"),
+      {
+        actors: [{ id: "you", action: "work", holding: "piece" }],
+        props: [{ id: "piece", noun, catalog, category: "tool" }],
+        prefabs: [
+          {
+            id: "piece",
+            parts: [
+              {
+                shape: "cylinder",
+                position: [0, 0, 0],
+                size: [0.1, 0.3, 0.1],
+                color: "#123456",
+              },
+            ],
+          },
+        ],
+      },
+      {},
+      "You examine the piece.",
+    );
+    assert.equal(stage.actors[0].holding, "piece");
+    const item = layout(stage).get("piece");
+    assert.ok(item.y > 0.5 && Math.abs(item.h / item.w - 3) < 0.001);
+  }
+});
+test("public events in an observatory do not turn the room into a pub", () => {
+  const s = cleanStage(
+    cleanWorld(world("Manila observatory")),
+    {},
+    {},
+    "You plan public stargazing nights.",
+  );
+  assert.ok(!s.props.some((p) => p.noun === "Mug"));
+});
+
+test("opening context reaches the stage request without corrupting long JSON", async () => {
+  const { stageBrief } = await import("../app/director.ts");
+  const premise = "I'm holding a silver compass at the pier.";
+  const people = Array.from({ length: 4 }, (_, i) => ({
+    name: "Crew " + i,
+    role: "\n".repeat(900),
+  }));
+  const brief = stageBrief(
+    3,
+    "You return to the harbor.",
+    world("Pier", { characters: people }),
+    {},
+    profile,
+    premise,
+  );
+  assert.ok(brief.length <= 5000);
+  assert.equal(JSON.parse(brief).premise, premise);
+});
+
+test("sheet-music notebook and sheet music represent a single hand prop", () => {
+  const s = cleanStage(
+    cleanWorld(world("Living room")),
+    {
+      actors: [
+        { id: "you", action: "sit" },
+        { id: "Marina", action: "listen", holding: "score" },
+      ],
+      props: [
+        {
+          id: "score",
+          noun: "open sheet-music notebook",
+          catalog: "book",
+          relation: "held_by",
+          anchor: "Marina",
+        },
+      ],
+    },
+    {},
+    "You teach Marina.",
+    "Marina is beside me holding sheet music.",
+  );
+  assert.equal(s.props.filter((p) => /sheet/i.test(p.noun)).length, 1);
+  assert.equal(s.actors[1].holding, "score");
+});
+
+test("100 scene variations retain the subject through layout, geometry and replay", async () => {
+  const { workshop } = await import("../app/realm/models.ts");
+  const { Box3, Vector3 } = await import("three");
+  const kit = workshop();
+  const cases = [
+    ["São Paulo music room", "black upright piano", "piano"],
+    ["Rooftop garden", "brass telescope", "telescope"],
+    ["Seoul art studio", "oak easel", "easel"],
+    ["Tailor's workshop", "sewing machine", "sewing_machine"],
+    ["Ceramics classroom", "pottery wheel", "pottery_wheel"],
+    ["Tidepool laboratory", "brass microscope", "microscope"],
+    ["Teaching hospital ward", "hospital bed", "hospital_bed"],
+    ["Rehearsal hall", "electric guitar", "guitar"],
+    ["Conference room", "whiteboard", "whiteboard"],
+    ["Tokyo recording studio", "microphone stand", "mic_stand"],
+  ];
+  try {
+    for (const [setting, noun, model] of cases) {
+      const w = cleanWorld(
+        world(setting, {
+          landmarks: [{ label: noun, scale: 1, kind: "monument" }],
+        }),
+      );
+      for (const [variant, extra] of Object.entries({
+        standard: {},
+        wrongCatalog: { catalog: "case" },
+        badCoordinates: { position: { x: 80, z: -999 } },
+        behind: { relation: "behind" },
+        orphan: { anchor: "missing", relation: "on" },
+        self: { anchor: "subject" },
+        crowded: { position: { x: 0, z: 1 } },
+        mini: { scale: 0.2 },
+        large: { scale: 9 },
+        unfamiliarCategory: { category: "tool" },
+      })) {
+        const tag = setting + "/" + variant;
+        const actors = Array.from(
+          { length: variant === "crowded" ? 5 : 2 },
+          (_, i) => ({
+            id: i ? "guest" + i : "you",
+            action: "listen",
+            target: "subject",
+          }),
+        );
+        const s = cleanStage(
+          w,
+          {
+            actors,
+            props: [{ id: "subject", noun, ...extra }],
+            focal: "subject",
+          },
+          {},
+          "You demonstrate the " + noun + ".",
+        );
+        const run = sampleRun();
+        run.turns[0].stage = s;
+        const saved = decode(serialize(JSON.stringify(run), true), true)
+          .turns[0].stage;
+        for (const scene of [s, saved]) {
+          const prop = scene.props.find((p) => p.id === "subject");
+          assert.ok(prop, tag);
+          assert.equal(
+            matchNoun(prop.noun, prop.category, prop.catalog).model,
+            model,
+            tag,
+          );
+          const boxes = layout(scene),
+            b = boxes.get("subject");
+          assert.ok(
+            b && [b.x, b.y, b.z, b.yaw, b.w, b.d, b.h].every(Number.isFinite),
+            tag,
+          );
+          assert.ok(b.w > 0 && b.d > 0 && b.h > 0, tag);
+          for (const a of actors) {
+            const actor = boxes.get(a.id);
+            assert.ok(
+              Math.abs(b.x - actor.x) >= (b.w + actor.w) / 2 ||
+                Math.abs(b.z - actor.z) >= (b.d + actor.d) / 2,
+              tag,
+            );
+          }
+          const { root } = kit.model(prop, scene);
+          const extent = new Box3().setFromObject(root).getSize(new Vector3());
+          assert.ok(
+            extent.toArray().every((x) => Number.isFinite(x) && x > 0),
+            tag,
+          );
+        }
+      }
+    }
+  } finally {
+    kit.dispose();
+  }
+});
+
+test("a display stand under a monitor stays a support, not a market stall", () => {
+  const scene = cleanStage(
+    cleanWorld(world("Living room")),
+    {
+      props: [
+        { id: "s", noun: "wooden display stand", catalog: "table" },
+        {
+          id: "schedule",
+          noun: "lesson schedule screen",
+          relation: "on",
+          anchor: "s",
+        },
+      ],
+    },
+    {},
+    "You check the schedule.",
+  );
+  const boxes = layout(scene);
+  assert.equal(boxes.get("schedule").y, boxes.get("s").y + boxes.get("s").h);
+  assert.equal(matchNoun("fruit stand").model, "stall");
+});
+
+test("stands for instruments and sheet music do not spawn market stalls", () => {
+  assert.equal(
+    matchNoun("black metal music stand", "stand", "stand").model,
+    "music_stand",
+  );
+  assert.notEqual(matchNoun("tripod stand").model, "stall");
+  assert.equal(matchNoun("lemonade stand").model, "stall");
+});
+test("opening actions belong to the named subject and allow two separate copies", () => {
+  const s = cleanStage(
+    cleanWorld(world("Studio")),
+    {
+      actors: [
+        { id: "you", action: "wait" },
+        { id: "May", action: "listen" },
+      ],
+    },
+    {},
+    "You rehearse.",
+    "May is seated at the piano, holding a book. I am holding a book.",
+  );
+  assert.equal(s.actors[0].action, "wait");
+  assert.equal(s.actors[1].action, "sit");
+  assert.ok(s.actors.every((a) => a.holding));
+  assert.notEqual(s.actors[0].holding, s.actors[1].holding);
+});
+
+test("reciprocal proximity cannot displace a shared instrument behind its operator", () => {
+  const scene = cleanStage(
+    cleanWorld(world("Observatory")),
+    {
+      actors: [
+        {
+          id: "you",
+          action: "work",
+          target: "scope",
+          position: { x: 0, z: 1 },
+        },
+        {
+          id: "Sam",
+          action: "work",
+          target: "scope",
+          position: { x: 2.2, z: 0.2 },
+        },
+      ],
+      props: [
+        {
+          id: "scope",
+          noun: "brass telescope",
+          anchor: "deck",
+          relation: "near",
+          scale: 1.2,
+          position: { x: 0, z: -2 },
+        },
+        {
+          id: "deck",
+          noun: "viewing deck",
+          catalog: "platform",
+          anchor: "scope",
+          relation: "near",
+          scale: 0.8,
+          position: { x: 0, z: -1.4 },
+        },
+      ],
+      focal: "scope",
+    },
+    {},
+    "You adjust the telescope with Sam.",
+  );
+  const boxes = layout(scene);
+  assert.equal(
+    boxes.get("scope").x,
+    (boxes.get("you").x + boxes.get("Sam").x) / 2,
+  );
+});
+test("scene requests distinguish story turn from calendar year", async () => {
+  const { stageBrief } = await import("../app/director.ts");
+  const brief = JSON.parse(
+    stageBrief(7, "Next year's program", world("School"), {}, profile),
+  );
+  assert.equal(brief.year, 7);
+  assert.equal(brief.calendarYear, 2033);
+});
+test("unknown focal geometry survives a public replay with no invented catalogue match", () => {
+  const s = cleanStage(
+    world("Studio"),
+    {
+      props: [{ id: "fixture", noun: "iridescent heliostat" }],
+      focal: "fixture",
+    },
+    {},
+    "The mirror moves.",
+  );
+  const run = sampleRun();
+  run.turns[0].stage = s;
+  const saved = decode(serialize(JSON.stringify(run), true), true).turns[0]
+    .stage;
+  assert.equal(saved.focal, "fixture");
+  assert.equal(saved.props[0].noun, "iridescent heliostat");
+  assert.ok(layout(saved).has("fixture"));
+});
+
+test("stale dates on current schedules are dropped unless the narrative establishes them", async () => {
+  const { stageBrief } = await import("../app/director.ts");
+  const w = world("School", {
+    landmarks: [
+      { kind: "screen", label: "2027 program schedule", scale: 1 },
+      { kind: "monument", label: "1992 memorial", scale: 1 },
+    ],
+  });
+  const labels = (story) =>
+    JSON.parse(stageBrief(7, story, w, {}, profile)).landmarks.map(
+      (l) => l.label,
+    );
+  assert.deepEqual(labels("Plan next year's program."), [
+    "program schedule",
+    "1992 memorial",
+  ]);
+  assert.deepEqual(labels("Review the archived 2027 schedule."), [
+    "2027 program schedule",
+    "1992 memorial",
+  ]);
+});

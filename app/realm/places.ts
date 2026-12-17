@@ -104,7 +104,80 @@ export function placeDetails(w: World, draw: Draw) {
         draw("tube", -2.28 + i * 0.37, 1.98, -4.76, 0.18, 0.12, 0.18, cream);
       }
       planter(3.68, -3.94, 1.42);
-    } else if (/recording|music studio|sound booth|podcast/i.test(w.setting)) {
+    } else if (/observatory|planetarium/i.test(w.setting)) {
+      // Star chart and brass dome ribs behind the observation floor.
+      box(0, 2.6, -5.51, 9.5, 5.2, 0.08, "#132043");
+      for (let i = 0; i < 70; i++) {
+        const x = 4.45 * Math.sin(i * 31.5),
+          y = 2.62 + 2.35 * Math.sin(i * 11.68);
+        const d = i % 9 === 0 ? 0.09 : 0.039;
+        draw("ball", x, y, -5.45, d, d, d, cream, 0, 0, true);
+      }
+      for (let i = -2; i <= 2; i++)
+        box(i * 2.31, 2.6, -5.34, 0.085, 5.2, 0.14, "#c08854");
+      box(0, 0.51, -5.13, 9.5, 1.02, 0.4, iron);
+      box(0, 1.04, -5.12, 9.5, 0.06, 0.54, timber);
+    } else if (
+      /living room|apartment|lounge|family room|sitting room|at home/i.test(
+        w.setting,
+      )
+    ) {
+      // Keep permanent scenery outside the actor and prop layout.
+      const upholstery = "#497374";
+      box(-0.85, 0.33, -4.66, 2.92, 0.5, 1.05, upholstery);
+      box(-0.85, 0.82, -5.04, 2.92, 0.94, 0.27, upholstery);
+      for (const side of [-1, 1]) {
+        box(-0.85 + side * 1.37, 0.59, -4.64, 0.24, 0.73, 1.04, upholstery);
+        box(-0.85 + side * 0.62, 0.62, -4.58, 1.21, 0.17, 0.79, "#739491");
+        box(
+          -0.85 + side * 0.87,
+          0.94,
+          -4.78,
+          0.52,
+          0.5,
+          0.21,
+          side < 0 ? paper : "#c36742",
+          side * 0.14,
+        );
+        box(-0.85 + side * 1.18, 0.09, -4.27, 0.12, 0.18, 0.12, timber);
+      }
+      for (const x of [-3.7, 3.7]) {
+        for (let i = 0; i < 6; i++)
+          box(
+            x + i * 0.12,
+            1.95,
+            -5.45,
+            0.13,
+            3.84,
+            0.15 + (i % 2) * 0.1,
+            "#bb7858",
+          );
+      }
+      box(1.75, 1.04, -5, 1.72, 2.08, 0.42, timber);
+      for (let i = 0; i < 4; i++) {
+        box(1.75, 0.31 + i * 0.49, -4.75, 1.58, 0.42, 0.1, iron);
+        for (let j = 0; j < 9; j++) {
+          const h = 0.22 + ((j * 13 + i * 7) % 15) * 0.01;
+          box(
+            1.06 + j * 0.158,
+            0.1 + i * 0.49 + h / 2,
+            -4.61,
+            0.14,
+            h,
+            0.26,
+            [paper, "#8c4740", "#577670", cream][(i + j) % 4],
+          );
+        }
+      }
+      planter(3.08, -4.22, 1.14);
+      draw("tube", -2.72, 0.88, -4.54, 0.055, 1.76, 0.055, iron);
+      draw("tube", -2.72, 0.05, -4.54, 0.56, 0.09, 0.56, iron);
+      draw("tube", -2.72, 1.86, -4.54, 0.67, 0.49, 0.67, paper, 0, 0, true);
+    } else if (
+      /recording|music (?:studio|room)|rehearsal|sound booth|podcast|arts? cent(?:er|re)/i.test(
+        w.setting,
+      )
+    ) {
       for (let i = -8; i <= 8; i++) {
         box(
           i * 0.47,

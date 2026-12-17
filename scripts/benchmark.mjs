@@ -33,7 +33,7 @@ delete process.env.SUBQ_API_KEY;
 const { POST } = await import("../app/api/journey/route.ts");
 const { start, cleanProfile, cleanMoment, contextFor, current, YEARS } =
   await import("../lib/journey.ts");
-const { stageBrief } = await import("../app/director.ts");
+const { stageBrief, sceneWorld } = await import("../app/director.ts");
 const { cleanStage, identifyPlayer, remember } =
   await import("../lib/stage.ts");
 const { addUsage } = await import("../lib/tokens.ts");
@@ -88,13 +88,14 @@ try {
   for (let year = 1; year <= years; year++) {
     const { story, world } = run.turns.at(-1).moment;
     console.log(year, story);
-    const brief = stageBrief(year, story, world, run.cast, run.profile);
+    const brief = stageBrief(year, story, world, run.cast, run.profile, prompt);
     const draft = await call({ kind: "stage", brief });
     const stage = cleanStage(
-      world,
+      sceneWorld(world, year, story, prompt),
       identifyPlayer(draft, run.profile.name),
       run.cast,
       story,
+      year === 1 ? prompt : "",
     );
     run.cast = remember(run.cast, stage);
     completed = year;

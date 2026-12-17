@@ -1,5 +1,10 @@
 // Dimensions in metres. The renderer fits each local model to this envelope.
 export const catalogue = {
+  sewing_machine: [.59,.4,.31,"sewing machine|serger|overlocker"],
+  pottery_wheel: [.72,.84,.72,"pottery wheel|potter.s wheel|ceramic wheel"],
+  piano: [1.61,1.22,.66,"(?:upright |digital |electric |acoustic |grand )?piano|piano upright|musical keyboard|digital keyboard|synthesizer"],
+  telescope: [1.1,1.65,.94,"telescope|refractor|spotting scope"],
+  easel: [.92,1.7,.72,"easel|painting canvas|canvas on a stand"],
   produce: [.75,.29,.45,"fresh produce|produce basket|vegetables?|tomatoes|fruit basket"],
   rows: [3.5, .52, 2.3, "crop rows?|tilled (?:soil|earth|rows?)|seedbeds?|vegetable beds?|crops?|furrows?|rows of (?:crops|seedlings)"],
   seeds: [.47,.6,.42,"(?:seed|grain|fertilizer) (?:sack|bag)|sack of seeds|seeds"],
@@ -7,6 +12,7 @@ export const catalogue = {
   irrigation: [2.4,.25,.24,"irrigation(?: pipe| system)?|water pipe"],
   whiteboard: [2.2,1.82,.58,"whiteboard|blackboard|chalkboard"],
   hospital_bed: [2.12,1.12,1,"hospital bed|patient bed|medical bed"],
+  music_stand: [.65,1.34,.46,"music stand|score stand|sheet stand"],
   mic_stand: [.48,1.58,.48,"microphone stand|mic stand"],
   workbench: [2,.94,.88,"workbench|work bench"],
   classroom: [1.95,.95,1.24,"classroom seats|school desks|student desks"],
@@ -35,7 +41,8 @@ export const catalogue = {
   rock: [1.3, 0.9, 1, "rock|boulder|stone|ore"],
   dog: [1, 0.78, 0.45, "dog|puppy|hound|cat|animal"],
   fish: [0.7, 0.35, 0.25, "fish|shark|tuna"],
-  stall: [2.6, 2.5, 1.45, "stall|market|kiosk|cart|street food|stand"],
+  display_stand: [1.25,.94,.6,"(?:display|screen|monitor|schedule|television|tv) stand"],
+  stall: [2.6, 2.5, 1.45, "stall|market|kiosk|cart|street food|(?:fruit|food|vendor|produce|lemonade|newspaper|farm|flower|hot dog) stand"],
   shop: [4, 3.4, 3, "shop|cafe|restaurant|bakery|store|bar"],
   hospital: [5, 4, 3, "hospital|clinic|infirmary"],
   tower: [4, 7, 3, "tower|office|skyscraper|apartment|hotel"],
@@ -69,7 +76,7 @@ export const catalogue = {
     0.44,
     0.32,
     0.04,
-    "envelope|letter|receipt|flyer|newspaper|paper|contract|deed|certificate|document|invoice|report|proposal|bill|permit|ticket|blueprint|photo|map|plan|check|cheque",
+    "sheet music|music score|lesson schedule|class roster|envelope|letter|receipt|flyer|newspaper|paper|contract|deed|certificate|document|invoice|report|proposal|bill|permit|ticket|blueprint|photo|map|plan|check|cheque",
   ],
   case: [
     0.63,
@@ -99,6 +106,7 @@ const categories: Record<string, Model> = {
   vehicle: "car",
   furniture: "table",
   electronics: "monitor",
+  screen: "monitor",
   building: "house",
   watercraft: "boat",
   aircraft: "jet",
@@ -117,6 +125,9 @@ const patterns = Object.entries(catalogue).map(
     [id as Model, new RegExp("\\b(?:" + d[3] + ")s?\\b", "i")] as const,
 );
 export function matchNoun(noun: string, category = "", catalog = ""): {model: Model | "unknown"; label: boolean} {
+  // cleanStage marks verified custom recipes so every consumer, including
+  // collision layout and replay, uses the same geometry.
+  if (catalog === "@prefab") return {model:"unknown",label:false};
   // In a compound noun the last matching word usually names the object.
   const text = noun.replaceAll("_", " ");
   let exact: Model | undefined,
